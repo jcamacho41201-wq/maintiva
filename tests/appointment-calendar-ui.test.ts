@@ -17,9 +17,9 @@ describe("appointment calendar release UI", () => {
   });
 
   it("keeps appointment requests visible from the main dashboard", () => {
-    expect(dashboardPage).toContain("Pending Appointment Requests");
-    expect(dashboardPage).toContain("No appointment requests need review.");
-    expect(dashboardPage).toContain("Review Request");
+    expect(dashboardPage).toContain("report.pending.slice(0, 2)");
+    expect(dashboardPage).toContain("Approval needed");
+    expect(dashboardPage).toContain("Review request");
     expect(dashboardPage).toContain('href="/appointments"');
   });
 });

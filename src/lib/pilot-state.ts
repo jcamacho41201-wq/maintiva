@@ -41,6 +41,7 @@ import {
 } from "@/lib/adaptive-mileage";
 import { resolveForecastAsOfDate } from "@/lib/forecast-dates";
 import { currentDateInTimeZone } from "@/lib/utils";
+import { zonedTimeToUtc } from "@/lib/smart-maintenance-blocks";
 import { safeDatabaseError, SafeActionError } from "@/lib/server-diagnostics";
 import { isAppointmentRequestsEnabled, isCustomerBookingEnabled, isSmartMaintenanceBlocksEnabled } from "@/lib/feature-flags";
 import { canManageShopSettings } from "@/lib/permissions";
@@ -64,6 +65,7 @@ import { canPermanentlyDeleteCustomers } from "@/lib/customer-deletion";
 import {
   stateAppointmentRequestLinks,
   stateAppointmentRequests,
+  validateManualBlockCapacity,
 } from "@/lib/appointment-request-workflow";
 
 const onboardingSchema = z.object({
@@ -96,6 +98,7 @@ const baselineAppointmentServiceSelect = {
 
 const baselineAppointmentSelect = {
   id: true,
+  createdAt: true,
   shopId: true,
   customerId: true,
   vehicleId: true,
@@ -2432,6 +2435,7 @@ export async function buildPilotState(context: AuthenticatedShopContext): Promis
       const bookingMetadata = appointmentBookingMetadataById.get(appointment.id);
       return {
         id: appointment.id,
+        createdAt: iso(appointment.createdAt),
         shopId: appointment.shopId,
         customerId: appointment.customerId,
         vehicleId: appointment.vehicleId,
@@ -4263,6 +4267,7 @@ export async function savePilotSmartMaintenanceBlock(context: AuthenticatedShopC
   }
 
   await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
     const data = {
       shopId: context.shopId,
       name: parsed.name,
@@ -4294,7 +4299,7 @@ export async function savePilotSmartMaintenanceBlock(context: AuthenticatedShopC
         });
 
     await tx.smartMaintenanceBlockService.deleteMany({
-      where: { shopId: context.shopId, blockId: block.id },
+      where: { shopId: context.shopId, blockId: block.id, serviceDefinitionId: { notIn: serviceDefinitionIds } },
     });
     await tx.smartMaintenanceBlockService.createMany({
       data: serviceDefinitionIds.map((serviceDefinitionId) => ({
@@ -4311,12 +4316,12 @@ export async function deletePilotSmartMaintenanceBlock(context: AuthenticatedSho
   assertSmartMaintenanceBlocksFeatureEnabled();
   requireShopSettingsManager(context);
   await requireSmartMaintenanceBlockInActiveShop(context, blockId);
-  await prisma.smartMaintenanceBlock.update({
-    where: { id: blockId },
-    data: {
-      isActive: false,
-      archivedAt: new Date(),
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    await tx.smartMaintenanceBlock.update({
+      where: { id: blockId },
+      data: { isActive: false, archivedAt: new Date() },
+    });
   });
 }
 
@@ -4389,19 +4394,13 @@ export async function savePilotSmartMaintenanceBlockBlackout(context: Authentica
     reason: parsed.reason || null,
     isFullDay: parsed.isFullDay ?? false,
   };
-  if (parsed.id) {
-    await prisma.smartMaintenanceBlockBlackout.update({
-      where: { id: parsed.id },
-      data,
-    });
-    return;
-  }
-
-  await prisma.smartMaintenanceBlockBlackout.create({
-    data: {
-      ...data,
-      createdByUserId: context.userId,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    if (parsed.id) {
+      await tx.smartMaintenanceBlockBlackout.update({ where: { id: parsed.id }, data });
+    } else {
+      await tx.smartMaintenanceBlockBlackout.create({ data: { ...data, createdByUserId: context.userId } });
+    }
   });
 }
 
@@ -4722,7 +4721,8 @@ export async function bookPilotAppointment(
   }
   const totalLaborMinutes = serviceItems.reduce((sum, item) => sum + item.laborMinutes, 0);
   const totalPriceCents = serviceItems.reduce((sum, item) => sum + item.priceCents, 0);
-  const scheduledStart = new Date(`${input.date}T${input.time}:00`);
+  const [hour, minute] = input.time.split(":").map(Number);
+  const scheduledStart = zonedTimeToUtc(input.date, hour * 60 + minute, context.shopTimezone);
   const scheduledEnd = new Date(scheduledStart.getTime() + Math.max(totalLaborMinutes, 30) * 60 * 1000);
   const appointmentId = appointmentIdFromIdempotencyKey(input.idempotencyKey);
   const duplicateAppointment = await prisma.appointment.findFirst({
@@ -4750,6 +4750,12 @@ export async function bookPilotAppointment(
 
   await prisma.$transaction(async (tx) => {
     const maintenanceRecordIds = targets?.maintenanceRecordIds ?? input.maintenanceRecordIds;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    const conflict = await tx.appointment.findFirst({
+      where: { shopId: context.shopId, vehicleId: input.vehicleId, ...(appointmentId ? { id: { not: appointmentId } } : {}), status: { in: ["REQUESTED", "CONFIRMED", "IN_PROGRESS"] }, scheduledStart: { lt: scheduledEnd }, scheduledEnd: { gt: scheduledStart } },
+      select: { id: true },
+    });
+    if (conflict) throw new SafeActionError({ code: "APPOINTMENT_SLOT_UNAVAILABLE", message: "This vehicle already has an overlapping appointment.", status: 409 });
     const synced = targets ? [] : await syncMaintenanceRevenueOpportunities(tx, context, maintenanceRecordIds);
     const existingAppointment = appointmentId
       ? await tx.appointment.findUnique({
@@ -4772,6 +4778,8 @@ export async function bookPilotAppointment(
         operation: "INSERT",
       });
     }
+    if (!existingAppointment) await validateManualBlockCapacity(tx, context.shopId, scheduledStart, scheduledEnd, totalLaborMinutes);
+    const attributedOpportunityId = targets?.opportunityIds[0] ?? synced[0]?.id;
     const appointment = existingAppointment ?? await tx.appointment.create({
       data: {
         ...(appointmentId ? { id: appointmentId } : {}),
@@ -4783,9 +4791,9 @@ export async function bookPilotAppointment(
         status: input.status,
         totalLaborMinutes,
         totalPriceCents,
-        source: "AUTOMATION",
-        attributionSource: "MAINTIVA_OUTREACH",
-        opportunityId: targets?.opportunityIds[0] ?? synced[0]?.id,
+        source: attributedOpportunityId ? "AUTOMATION" : "MANUAL",
+        attributionSource: attributedOpportunityId ? "MAINTIVA_OUTREACH" : "MANUAL_SHOP_ENTRY",
+        opportunityId: attributedOpportunityId,
         notes: input.notes,
         services: {
           create: serviceItems.map((record) => ({

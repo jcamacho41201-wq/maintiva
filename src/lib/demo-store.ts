@@ -626,6 +626,7 @@ export function useDemoStore() {
           const appointment: Appointment = {
             id: appointmentId,
             shopId: request.shopId,
+            createdAt: decidedAt,
             customerId: request.customerId,
             vehicleId: request.vehicleId,
             maintenanceRecordIds: [],
@@ -2051,6 +2052,7 @@ export function useDemoStore() {
           const appointment: Appointment = {
             id: appointmentId,
             shopId: draft.shop.id,
+            createdAt: new Date().toISOString(),
             customerId: input.customerId,
             vehicleId: input.vehicleId,
             maintenanceRecordIds: input.maintenanceRecordIds,

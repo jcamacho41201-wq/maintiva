@@ -22,6 +22,8 @@ import { appointmentRequestsDisabledResponse, isAppointmentRequestsEnabled } fro
 import { canManageAppointments } from "@/lib/permissions";
 import {
   calculateSmartMaintenanceBlockAvailability,
+  capacityUsedBySlot,
+  zonedTimeToUtc,
   type SmartBlockCapacityCommitment,
   type SmartBlockAvailabilitySlot,
 } from "@/lib/smart-maintenance-blocks";
@@ -38,6 +40,27 @@ import { safeDatabaseError, SafeActionError } from "@/lib/server-diagnostics";
 
 const activeRequestStatuses = ["PENDING", "APPROVED", "ALTERNATE_PROPOSED", "CUSTOMER_ACCEPTED_ALTERNATE"] as const;
 const noEligibleBlockMessage = "No Smart Maintenance Block currently supports this service.";
+
+// Called under the shop capacity lock. Manual bookings outside blocks remain supported.
+export async function validateManualBlockCapacity(tx: Prisma.TransactionClient, shopId: string, startsAt: Date, endsAt: Date, laborMinutes: number) {
+  const data = await loadAvailabilityInputs(tx, shopId, new Date());
+  if (data.blackouts.some((item) => !item.blockId && startsAt < new Date(item.endsAt) && endsAt > new Date(item.startsAt))) {
+    throw new SafeActionError({ code: "APPOINTMENT_SLOT_UNAVAILABLE", message: "The shop is unavailable at this time.", status: 409 });
+  }
+  for (const block of data.blocks) {
+    const localDate = currentDateInTimeZone(block.timezone, startsAt);
+    const weekday = new Date(`${localDate}T12:00:00Z`).getUTCDay();
+    if (!block.daysOfWeek.includes(weekday)) continue;
+    const blockStart = zonedTimeToUtc(localDate, block.startMinute, block.timezone);
+    const blockEnd = zonedTimeToUtc(localDate, block.endMinute, block.timezone);
+    if (startsAt >= blockEnd || endsAt <= blockStart) continue;
+    const used = capacityUsedBySlot({ shopId, blockId: block.id, slotStart: startsAt, slotEnd: endsAt, appointments: data.appointments, commitments: data.commitments });
+    const blocked = data.blackouts.some((item) => (!item.blockId || item.blockId === block.id) && startsAt < new Date(item.endsAt) && endsAt > new Date(item.startsAt));
+    if (blocked || used.vehicleCount + 1 > block.maxVehicles || used.laborMinutes + laborMinutes > block.maxLaborMinutes) {
+      throw new SafeActionError({ code: "APPOINTMENT_SLOT_UNAVAILABLE", message: "This booking window is closed or at capacity. Choose another time.", status: 409 });
+    }
+  }
+}
 const noCapacityMessage = "No request times are currently available for this service.";
 const noServiceDurationMessage = "This service needs a labor duration before appointment times can be offered.";
 const finalSlotTakenMessage = "That time was just requested. Please choose another available time.";
@@ -880,6 +903,8 @@ export async function submitPublicAppointmentRequest(token: string, input: unkno
     if (!link) {
       throw new SafeActionError({ code: "APPOINTMENT_REQUEST_UNAVAILABLE", message: "Appointment request link is not available.", status: 404 });
     }
+    // Serialize with acceptance, manual booking and window edits across customer tokens.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${link.shopId}`}))`;
     const tokenState = publicTokenState({ status: link.status, expiresAt: iso(link.expiresAt) }, now);
     if (tokenState !== "valid") {
       throw new SafeActionError({ code: "APPOINTMENT_REQUEST_UNAVAILABLE", message: "Appointment request link is not available.", status: 404 });
@@ -993,6 +1018,7 @@ export async function acceptPilotMaintenanceAppointmentRequest(context: Authenti
 
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`appointment-request:${context.shopId}:${requestId}`}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
     const request = await tx.appointmentRequest.findFirst({
       where: { id: requestId, shopId: context.shopId },
       include: {

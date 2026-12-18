@@ -239,7 +239,9 @@ describe("revenue queue synchronization guardrails", () => {
     expect(pilotStateSource).toContain("select: baselineOutreachRecordSelect");
     expect(pilotStateSource).toContain("responseOpportunityStage");
     expect(pilotStateSource).toContain("export async function bookPilotAppointment");
-    expect(pilotStateSource).toContain("opportunityId: targets?.opportunityIds[0]");
+    expect(pilotStateSource).toContain("const attributedOpportunityId = targets?.opportunityIds[0] ?? synced[0]?.id");
+    expect(pilotStateSource).toContain("opportunityId: attributedOpportunityId");
+    expect(pilotStateSource).toContain('attributionSource: attributedOpportunityId ? "MAINTIVA_OUTREACH" : "MANUAL_SHOP_ENTRY"');
     expect(pilotStateSource).toContain('stage: "BOOKED"');
   });
 
