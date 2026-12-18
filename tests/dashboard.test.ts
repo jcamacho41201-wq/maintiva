@@ -36,6 +36,28 @@ describe("dashboard attribution and capacity", () => {
     expect(dashboardAvailability(state, now).rows[0].days[1].status).toBe("FULL");
     state.appointments[0].status = "CANCELLED";
     expect(dashboardAvailability(state, now).rows[0].days[1].status).toBe("OPEN");
+    const appointment = state.appointments[0];
+    state.appointmentRequests = [{
+      id: "request", shopId: state.shop.id, customerId: appointment.customerId,
+      vehicleId: appointment.vehicleId, opportunityId: "opportunity", requestLinkId: "link",
+      smartMaintenanceBlockId: "block", requestedStart: appointment.scheduledStart,
+      requestedEnd: appointment.scheduledEnd, shopTimezone: state.shop.timezone,
+      totalLaborMinutes: 60, estimatedRevenueCents: 10000, status: "PENDING",
+      source: "MAINTENANCE_REQUEST_LINK", expiresAt: "2026-12-20T12:00:00Z",
+      customerSubmittedAt: now.toISOString(), createdAt: now.toISOString(), updatedAt: now.toISOString(), services: [],
+    }];
+    expect(dashboardAvailability(state, now).rows[0].days[1].status).toBe("FULL");
+    state.appointmentRequests[0].status = "ALTERNATE_PROPOSED";
+    state.appointmentRequests[0].requestedStart = "2026-12-18T20:00:00Z";
+    state.appointmentRequests[0].requestedEnd = "2026-12-18T21:00:00Z";
+    state.appointmentRequests[0].alternateProposedStart = appointment.scheduledStart;
+    state.appointmentRequests[0].alternateProposedEnd = appointment.scheduledEnd;
+    expect(dashboardAvailability(state, now).rows[0].days[1].status).toBe("FULL");
+    state.appointmentRequests[0].finalAppointmentId = "converted";
+    expect(dashboardAvailability(state, now).rows[0].days[1].status).toBe("OPEN");
+    state.appointmentRequests[0].finalAppointmentId = undefined;
+    state.appointmentRequests[0].expiresAt = "2026-12-16T12:00:00Z";
+    expect(dashboardAvailability(state, now).rows[0].days[1].status).toBe("OPEN");
     expect(dashboardAvailability(state, now).rows[0].days[0].status).toBe("UNAVAILABLE");
     state.smartMaintenanceBlocks[0].isActive = false;
     expect(dashboardAvailability(state, now).rows).toEqual([]);

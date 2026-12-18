@@ -2,6 +2,7 @@ import type { DemoState } from "@/lib/demo-data";
 import { retentionReport } from "@/lib/retention";
 import { addCalendarDays, normalizeDateOnly } from "@/lib/forecast-dates";
 import { calculateSmartMaintenanceBlockAvailability } from "@/lib/smart-maintenance-blocks";
+import { appointmentRequestCommitments } from "@/lib/appointment-requests";
 
 export function dashboardSummary(state: DemoState, now = new Date()) {
   const today = normalizeDateOnly(now.toISOString(), state.shop.timezone);
@@ -23,7 +24,10 @@ export function dashboardSummary(state: DemoState, now = new Date()) {
 export function dashboardAvailability(state: DemoState, now = new Date()) {
   const from = normalizeDateOnly(now.toISOString(), state.shop.timezone);
   const days = Array.from({ length: 7 }, (_, index) => addCalendarDays(from, index));
-  const commitments = state.appointmentRequests.filter((request) => request.shopId === state.shop.id && request.status === "PENDING" && Date.parse(request.expiresAt) > now.getTime()).map((request) => ({ id: request.id, shopId: request.shopId, blockId: request.smartMaintenanceBlockId, startsAt: request.requestedStart, endsAt: request.requestedEnd, status: "PENDING" as const, vehicleCount: 1, laborMinutes: request.totalLaborMinutes }));
+  const commitments = appointmentRequestCommitments(
+    state.appointmentRequests.filter((request) => request.shopId === state.shop.id),
+    now,
+  );
   const rows = state.smartMaintenanceBlocks.filter((block) => block.shopId === state.shop.id && block.isActive && !block.archivedAt).flatMap((block) =>
     state.services.filter((service) => service.shopId === state.shop.id && service.isActive && block.serviceDefinitionIds.includes(service.id)).map((service) => {
       const input = { shop: state.shop, blocks: [block], services: [service], selectedServiceIds: [service.id], appointments: state.appointments, blackouts: state.smartMaintenanceBlockBlackouts, commitments, dateFrom: from, dateTo: days[6], now };

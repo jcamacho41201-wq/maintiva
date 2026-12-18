@@ -29,6 +29,9 @@ retention branch at `6df2c5e`. No production merge or database migration.
 
 - Lint passed.
 - Tests passed: 41 files, 320 tests, including new dashboard and server capacity tests.
+- Follow-up: dashboard availability now uses the shared request commitment helper,
+  including alternate-time holds and excluding expired/converted requests. Expanded
+  regression assertions cover these transitions; all 320 tests still pass.
 - Production build and TypeScript passed with migrations explicitly disabled.
 - Browser observation was blocked by the browser security policy. No workaround
   was attempted. Desktop/mobile visual and authenticated mutation QA remain pending.
