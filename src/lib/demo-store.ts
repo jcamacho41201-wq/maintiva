@@ -44,6 +44,7 @@ import { removeDeletedCustomerFromState } from "@/lib/customer-deletion";
 import { resolveForecastAsOfDate } from "@/lib/forecast-dates";
 import { currentDateInTimeZone } from "@/lib/utils";
 import type { ServiceVisitInput } from "@/lib/service-visit";
+import { changeDemoAppointment, completeDemoAppointmentVisit, type AppointmentChangeInput, type AppointmentCompletionInput } from "@/lib/appointment-completion";
 
 const storageKey = "maintiva-demo-state-v2";
 const changeEvent = "maintiva-demo-state";
@@ -626,6 +627,7 @@ export function useDemoStore() {
           const appointment: Appointment = {
             id: appointmentId,
             shopId: request.shopId,
+            createdAt: decidedAt,
             customerId: request.customerId,
             vehicleId: request.vehicleId,
             maintenanceRecordIds: [],
@@ -2051,6 +2053,7 @@ export function useDemoStore() {
           const appointment: Appointment = {
             id: appointmentId,
             shopId: draft.shop.id,
+            createdAt: new Date().toISOString(),
             customerId: input.customerId,
             vehicleId: input.vehicleId,
             maintenanceRecordIds: input.maintenanceRecordIds,
@@ -2429,29 +2432,19 @@ export function useDemoStore() {
 
         return appointment;
       },
-      completeAppointment(input: {
-        appointmentId: string;
-        completedRevenueCents: number;
-        completedLaborHours: number;
-        completedAt: string;
-        notes?: string;
-      }) {
-        void mutatePilotState({ action: "completeAppointment", payload: input });
-        update((draft) => ({
-          ...draft,
-          appointments: draft.appointments.map((appointment) =>
-            appointment.id === input.appointmentId
-              ? {
-                  ...appointment,
-                  status: "COMPLETED",
-                  completedRevenueCents: input.completedRevenueCents,
-                  completedLaborHours: input.completedLaborHours,
-                  completedAt: input.completedAt,
-                  notes: input.notes ?? appointment.notes,
-                }
-              : appointment,
-            ),
-        }));
+      async completeAppointment(input: AppointmentCompletionInput): Promise<MutationResult> {
+        if (!shouldUseLocalDemoPersistence()) return mutatePilotState({ action: "completeAppointment", payload: input });
+        try {
+          update((draft) => completeDemoAppointmentVisit(draft, input));
+          return { ok: true };
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : "Unable to complete this visit." };
+        }
+      },
+      async changeAppointment(input: AppointmentChangeInput): Promise<MutationResult> {
+        if (!shouldUseLocalDemoPersistence()) return mutatePilotState({ action: "changeAppointment", payload: input });
+        try { update((draft) => changeDemoAppointment(draft, input)); return { ok: true }; }
+        catch (error) { return { ok: false, message: error instanceof Error ? error.message : "Unable to change the appointment." }; }
       },
       approveAppointmentRequest(appointmentId: string) {
         if (!shouldUseLocalDemoPersistence()) {

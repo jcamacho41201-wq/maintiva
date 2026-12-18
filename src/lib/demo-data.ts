@@ -315,6 +315,7 @@ export type OutreachRecord = {
 
 export type Appointment = {
   id: string;
+  createdAt?: string;
   shopId: string;
   customerId: string;
   vehicleId: string;

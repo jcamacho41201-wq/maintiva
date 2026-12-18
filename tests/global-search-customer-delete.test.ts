@@ -104,6 +104,7 @@ describe("global search", () => {
           email: "other@example.com",
           preferredContact: "EMAIL",
           smsConsent: false,
+          smsConsentStatus: "UNKNOWN",
           emailConsent: true,
           callConsent: false,
           address: "",

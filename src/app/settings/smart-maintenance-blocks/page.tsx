@@ -282,7 +282,7 @@ function SmartMaintenanceBlocksEditor({
         </div>
         <button onClick={newBlock} className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 px-4 py-2 text-sm font-semibold text-zinc-800 hover:border-violet-300">
           <Plus className="h-4 w-4" />
-          New block
+          Add booking window
         </button>
       </div>
 
@@ -346,7 +346,7 @@ function SmartMaintenanceBlocksEditor({
                 </button>
                 <button onClick={() => store.deleteSmartMaintenanceBlock(form.id!)} className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700">
                   <Trash2 className="h-4 w-4" />
-                  Archive
+                  Close window
                 </button>
               </div>
             )}
@@ -445,7 +445,7 @@ function SmartMaintenanceBlocksEditor({
             <div className="flex justify-end">
               <button onClick={saveBlock} disabled={saving || !form.name || form.serviceDefinitionIds.length === 0} className="inline-flex items-center gap-2 rounded-lg bg-violet-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
                 <Save className="h-4 w-4" />
-                {saving ? "Saving..." : "Save block"}
+                {saving ? "Saving..." : "Save window"}
               </button>
             </div>
           </CardContent>

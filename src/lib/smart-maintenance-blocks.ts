@@ -197,7 +197,7 @@ function countAppointmentLaborMinutes(appointment: Pick<Appointment, "totalLabor
   return Math.round(Math.max(0, appointment.totalLaborHours) * 60);
 }
 
-function capacityUsedBySlot(input: {
+export function capacityUsedBySlot(input: {
   shopId: string;
   blockId: string;
   slotStart: Date;

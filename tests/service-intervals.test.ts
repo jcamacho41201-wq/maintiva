@@ -96,6 +96,7 @@ function state(records: VehicleMaintenanceRecord[], services = [service]): DemoS
       email: "ada@example.com",
       preferredContact: "EMAIL",
       smsConsent: false,
+      smsConsentStatus: "UNKNOWN",
       emailConsent: true,
       callConsent: false,
       address: "",
@@ -114,6 +115,14 @@ function state(records: VehicleMaintenanceRecord[], services = [service]): DemoS
     serviceRecords: [],
     outreachRecords: [],
     appointments: [],
+    appointmentRequestsEnabled: false,
+    appointmentRequestLinks: [],
+    appointmentRequests: [],
+    bookingWindows: [],
+    bookingBlackouts: [],
+    customerBookingLinks: [],
+    smartMaintenanceBlocks: [],
+    smartMaintenanceBlockBlackouts: [],
     declinedWorkRecords: [],
     importHistory: [],
     seededAt: "2026-07-29T00:00:00Z",
@@ -265,7 +274,7 @@ describe("editable vehicle service intervals", () => {
         ...service,
         defaultTimeIntervalMonths: null,
         defaultTimeIntervalValue: null,
-        defaultTimeIntervalUnit: null,
+        defaultTimeIntervalUnit: "MONTHS",
       },
       vehicle: { ...vehicle, currentMileage: 10_000 },
       forecastMileage: {
@@ -463,7 +472,7 @@ describe("editable vehicle service intervals", () => {
       ...service,
       defaultTimeIntervalMonths: null,
       defaultTimeIntervalValue: null,
-      defaultTimeIntervalUnit: null,
+      defaultTimeIntervalUnit: "MONTHS" as const,
     };
     const demoState = state([
       record({

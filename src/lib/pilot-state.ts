@@ -30,6 +30,7 @@ import {
 import { assertSameShop, type AuthenticatedShopContext } from "@/lib/auth";
 import { customerSchema, vehicleSchema } from "@/lib/validation";
 import { serviceVisitSchema } from "@/lib/service-visit";
+import { appointmentChangeSchema, appointmentCompletionSchema, appointmentHistoryPrefix, type AppointmentCompletionInput, type AppointmentChangeInput } from "@/lib/appointment-completion";
 import { serviceCompletionBaselineUpdate } from "@/lib/service-history";
 import { resolveMaintenanceInterval, timeIntervalToMonths } from "@/lib/service-intervals";
 import {
@@ -41,9 +42,10 @@ import {
 } from "@/lib/adaptive-mileage";
 import { resolveForecastAsOfDate } from "@/lib/forecast-dates";
 import { currentDateInTimeZone } from "@/lib/utils";
+import { zonedTimeToUtc } from "@/lib/smart-maintenance-blocks";
 import { safeDatabaseError, SafeActionError } from "@/lib/server-diagnostics";
 import { isAppointmentRequestsEnabled, isCustomerBookingEnabled, isSmartMaintenanceBlocksEnabled } from "@/lib/feature-flags";
-import { canManageShopSettings } from "@/lib/permissions";
+import { canManageAppointments, canManageShopSettings } from "@/lib/permissions";
 import {
   MAINTIVA_IMPORT_ROW_LIMIT,
   importRowLimitMessage,
@@ -64,6 +66,7 @@ import { canPermanentlyDeleteCustomers } from "@/lib/customer-deletion";
 import {
   stateAppointmentRequestLinks,
   stateAppointmentRequests,
+  validateManualBlockCapacity,
 } from "@/lib/appointment-request-workflow";
 
 const onboardingSchema = z.object({
@@ -96,6 +99,7 @@ const baselineAppointmentServiceSelect = {
 
 const baselineAppointmentSelect = {
   id: true,
+  createdAt: true,
   shopId: true,
   customerId: true,
   vehicleId: true,
@@ -2432,6 +2436,7 @@ export async function buildPilotState(context: AuthenticatedShopContext): Promis
       const bookingMetadata = appointmentBookingMetadataById.get(appointment.id);
       return {
         id: appointment.id,
+        createdAt: iso(appointment.createdAt),
         shopId: appointment.shopId,
         customerId: appointment.customerId,
         vehicleId: appointment.vehicleId,
@@ -4263,6 +4268,7 @@ export async function savePilotSmartMaintenanceBlock(context: AuthenticatedShopC
   }
 
   await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
     const data = {
       shopId: context.shopId,
       name: parsed.name,
@@ -4294,7 +4300,7 @@ export async function savePilotSmartMaintenanceBlock(context: AuthenticatedShopC
         });
 
     await tx.smartMaintenanceBlockService.deleteMany({
-      where: { shopId: context.shopId, blockId: block.id },
+      where: { shopId: context.shopId, blockId: block.id, serviceDefinitionId: { notIn: serviceDefinitionIds } },
     });
     await tx.smartMaintenanceBlockService.createMany({
       data: serviceDefinitionIds.map((serviceDefinitionId) => ({
@@ -4311,12 +4317,12 @@ export async function deletePilotSmartMaintenanceBlock(context: AuthenticatedSho
   assertSmartMaintenanceBlocksFeatureEnabled();
   requireShopSettingsManager(context);
   await requireSmartMaintenanceBlockInActiveShop(context, blockId);
-  await prisma.smartMaintenanceBlock.update({
-    where: { id: blockId },
-    data: {
-      isActive: false,
-      archivedAt: new Date(),
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    await tx.smartMaintenanceBlock.update({
+      where: { id: blockId },
+      data: { isActive: false, archivedAt: new Date() },
+    });
   });
 }
 
@@ -4389,19 +4395,13 @@ export async function savePilotSmartMaintenanceBlockBlackout(context: Authentica
     reason: parsed.reason || null,
     isFullDay: parsed.isFullDay ?? false,
   };
-  if (parsed.id) {
-    await prisma.smartMaintenanceBlockBlackout.update({
-      where: { id: parsed.id },
-      data,
-    });
-    return;
-  }
-
-  await prisma.smartMaintenanceBlockBlackout.create({
-    data: {
-      ...data,
-      createdByUserId: context.userId,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    if (parsed.id) {
+      await tx.smartMaintenanceBlockBlackout.update({ where: { id: parsed.id }, data });
+    } else {
+      await tx.smartMaintenanceBlockBlackout.create({ data: { ...data, createdByUserId: context.userId } });
+    }
   });
 }
 
@@ -4722,7 +4722,8 @@ export async function bookPilotAppointment(
   }
   const totalLaborMinutes = serviceItems.reduce((sum, item) => sum + item.laborMinutes, 0);
   const totalPriceCents = serviceItems.reduce((sum, item) => sum + item.priceCents, 0);
-  const scheduledStart = new Date(`${input.date}T${input.time}:00`);
+  const [hour, minute] = input.time.split(":").map(Number);
+  const scheduledStart = zonedTimeToUtc(input.date, hour * 60 + minute, context.shopTimezone);
   const scheduledEnd = new Date(scheduledStart.getTime() + Math.max(totalLaborMinutes, 30) * 60 * 1000);
   const appointmentId = appointmentIdFromIdempotencyKey(input.idempotencyKey);
   const duplicateAppointment = await prisma.appointment.findFirst({
@@ -4750,6 +4751,12 @@ export async function bookPilotAppointment(
 
   await prisma.$transaction(async (tx) => {
     const maintenanceRecordIds = targets?.maintenanceRecordIds ?? input.maintenanceRecordIds;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    const conflict = await tx.appointment.findFirst({
+      where: { shopId: context.shopId, vehicleId: input.vehicleId, ...(appointmentId ? { id: { not: appointmentId } } : {}), status: { in: ["REQUESTED", "CONFIRMED", "IN_PROGRESS"] }, scheduledStart: { lt: scheduledEnd }, scheduledEnd: { gt: scheduledStart } },
+      select: { id: true },
+    });
+    if (conflict) throw new SafeActionError({ code: "APPOINTMENT_SLOT_UNAVAILABLE", message: "This vehicle already has an overlapping appointment.", status: 409 });
     const synced = targets ? [] : await syncMaintenanceRevenueOpportunities(tx, context, maintenanceRecordIds);
     const existingAppointment = appointmentId
       ? await tx.appointment.findUnique({
@@ -4772,6 +4779,8 @@ export async function bookPilotAppointment(
         operation: "INSERT",
       });
     }
+    if (!existingAppointment) await validateManualBlockCapacity(tx, context.shopId, scheduledStart, scheduledEnd, totalLaborMinutes);
+    const attributedOpportunityId = targets?.opportunityIds[0] ?? synced[0]?.id;
     const appointment = existingAppointment ?? await tx.appointment.create({
       data: {
         ...(appointmentId ? { id: appointmentId } : {}),
@@ -4783,9 +4792,9 @@ export async function bookPilotAppointment(
         status: input.status,
         totalLaborMinutes,
         totalPriceCents,
-        source: "AUTOMATION",
-        attributionSource: "MAINTIVA_OUTREACH",
-        opportunityId: targets?.opportunityIds[0] ?? synced[0]?.id,
+        source: attributedOpportunityId ? "AUTOMATION" : "MANUAL",
+        attributionSource: attributedOpportunityId ? "MAINTIVA_OUTREACH" : "MANUAL_SHOP_ENTRY",
+        opportunityId: attributedOpportunityId,
         notes: input.notes,
         services: {
           create: serviceItems.map((record) => ({
@@ -4834,68 +4843,82 @@ export async function bookPilotAppointment(
   });
 }
 
+export async function changePilotAppointment(context: AuthenticatedShopContext, input: AppointmentChangeInput) {
+  const parsed = appointmentChangeSchema.parse(input);
+  if (!canManageAppointments(context.role)) throw new SafeActionError({ code: "APPOINTMENT_PERMISSION_REQUIRED", message: "An advisor must change the appointment.", status: 403 });
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    const appointment = await tx.appointment.findFirst({ where: { id: parsed.appointmentId, shopId: context.shopId }, select: baselineAppointmentSelect });
+    if (!appointment) throw new SafeActionError({ code: "APPOINTMENT_NOT_FOUND", message: "Appointment not found.", status: 404 });
+    if (parsed.kind === "NO_SHOW" && appointment.status === "NO_SHOW") return;
+    if (!["CONFIRMED", "IN_PROGRESS"].includes(appointment.status)) throw new SafeActionError({ code: "APPOINTMENT_CHANGED", message: "This appointment can no longer be changed.", status: 409 });
+    if (parsed.kind === "NO_SHOW") {
+      if (appointment.scheduledEnd > new Date()) throw new SafeActionError({ code: "APPOINTMENT_NOT_READY", message: "Wait until the scheduled visit has passed.", status: 409 });
+      await tx.appointment.update({ where: { id: appointment.id }, data: { status: "NO_SHOW" }, select: { id: true } });
+      return;
+    }
+    const [hour, minute] = parsed.time.split(":").map(Number);
+    const start = zonedTimeToUtc(parsed.date, hour * 60 + minute, context.shopTimezone);
+    const end = new Date(start.getTime() + Math.max(30, appointment.totalLaborMinutes) * 60000);
+    if (start <= new Date()) throw new SafeActionError({ code: "APPOINTMENT_TIME_INVALID", message: "Choose a future time in your shop timezone.", status: 400 });
+    const overlapping = await tx.appointment.findFirst({ where: { shopId: context.shopId, vehicleId: appointment.vehicleId, id: { not: appointment.id }, status: { in: ["REQUESTED", "CONFIRMED", "IN_PROGRESS"] }, scheduledStart: { lt: end }, scheduledEnd: { gt: start } }, select: { id: true } });
+    if (overlapping) throw new SafeActionError({ code: "APPOINTMENT_SLOT_UNAVAILABLE", message: "This vehicle already has an appointment at that time.", status: 409 });
+    await validateManualBlockCapacity(tx, context.shopId, start, end, appointment.totalLaborMinutes, appointment.id);
+    await tx.appointment.update({ where: { id: appointment.id }, data: { scheduledStart: start, scheduledEnd: end, status: "CONFIRMED" }, select: { id: true } });
+  });
+}
+
 export async function completePilotAppointment(
   context: AuthenticatedShopContext,
-  input: {
-    appointmentId: string;
-    completedRevenueCents: number;
-    completedLaborHours: number;
-    completedAt: string;
-    notes?: string;
-  },
+  input: AppointmentCompletionInput,
 ) {
-  const appointment = await prisma.appointment.findUnique({
-    where: { id: input.appointmentId },
-    select: baselineAppointmentWithServicesSelect,
-  });
-  assertSameShop(context, appointment?.shopId);
-  if (!appointment) {
-    throw new Error("Appointment not found.");
-  }
-  if (input.completedRevenueCents < 0 || input.completedLaborHours <= 0) {
-    throw new Error("Completed revenue and labor must be valid.");
-  }
-
+  const parsed = appointmentCompletionSchema.parse(input);
+  const today = currentDateInTimeZone(context.shopTimezone);
+  if (parsed.completedAt > today) throw new SafeActionError({ code: "VISIT_DATE_FUTURE", message: "Completion date cannot be in the future.", status: 400 });
   await prisma.$transaction(async (tx) => {
-    await tx.appointment.update({
-      where: { id: appointment.id },
-      data: {
-        status: "COMPLETED",
-        completedRevenueCents: input.completedRevenueCents,
-        completedLaborMinutes: Math.round(input.completedLaborHours * 60),
-        completedAt: new Date(input.completedAt),
-        notes: input.notes ?? appointment.notes,
-      },
-      select: baselineAppointmentSelect,
-    });
-    await tx.vehicleMaintenanceRecord.updateMany({
-      where: {
-        id: {
-          in: appointment.services
-            .map((service) => service.maintenanceRecordId)
-            .filter((id): id is string => Boolean(id)),
-        },
-        shopId: context.shopId,
-      },
-      data: {
-        outreachStatus: "SCHEDULED",
-        status: "COMPLETED",
-      },
-    });
-    await tx.declinedWorkRecord.updateMany({
-      where: { appointmentId: appointment.id, shopId: context.shopId },
-      data: { status: "COMPLETED", outreachStatus: "SCHEDULED" },
-    });
-    const maintenanceRecordIds = appointment.services
-      .map((service) => service.maintenanceRecordId)
-      .filter((id): id is string => Boolean(id));
-    await syncMaintenanceRevenueOpportunities(tx, context, maintenanceRecordIds);
-    const declinedRecords = await tx.declinedWorkRecord.findMany({
-      where: { appointmentId: appointment.id, shopId: context.shopId },
-      select: { id: true },
-    });
-    await syncDeclinedWorkRevenueOpportunities(tx, context, declinedRecords.map((record) => record.id));
-  });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking-capacity:${context.shopId}`}))`;
+    const appointment = await tx.appointment.findFirst({ where: { id: parsed.appointmentId, shopId: context.shopId }, select: baselineAppointmentWithServicesSelect });
+    if (!appointment) throw new SafeActionError({ code: "APPOINTMENT_NOT_FOUND", message: "Appointment is unavailable in this shop.", status: 404 });
+    if (!appointment.services.length) throw new SafeActionError({ code: "APPOINTMENT_SERVICES_REQUIRED", message: "Add performed services before completing this visit.", status: 409 });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${context.shopId}:service-visit:${appointment.vehicleId}`}))`;
+    if (!["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(appointment.status) || appointment.scheduledEnd > new Date()) throw new SafeActionError({ code: "APPOINTMENT_NOT_READY", message: "Only a confirmed visit whose scheduled time has passed can be completed.", status: 409 });
+    const prefix = appointmentHistoryPrefix(appointment.id);
+    const history = await tx.serviceHistoryRecord.findMany({ where: { shopId: context.shopId, vehicleId: appointment.vehicleId, id: { startsWith: prefix } } });
+    const alreadyCompleted = appointment.status === "COMPLETED";
+    if (alreadyCompleted && (!history.length || history.every((record) => record.mileage !== null) || parsed.mileage === undefined)) return;
+    const completedDate = alreadyCompleted && appointment.completedAt ? dateOnly(appointment.completedAt) : parsed.completedAt;
+    const date = dateFromDateOnly(completedDate);
+    if (completedDate < currentDateInTimeZone(context.shopTimezone, appointment.scheduledStart)) throw new SafeActionError({ code: "VISIT_DATE_INVALID", message: "Completion date cannot precede the appointment.", status: 400 });
+    const vehicle = await tx.vehicle.findFirstOrThrow({ where: { id: appointment.vehicleId, shopId: context.shopId, customerId: appointment.customerId } });
+    const readings = await tx.vehicleMileageReading.findMany({ where: { shopId: context.shopId, vehicleId: vehicle.id } });
+    if (parsed.mileage !== undefined) {
+      const issues = validateMileageReading({ reading: { readingMileage: parsed.mileage, readingDate: completedDate }, existingReadings: readings.map((item) => ({ ...item, readingDate: dateOnly(item.readingDate) })), vehicleYear: vehicle.year, asOf: today });
+      if (issues.some((item) => item.code !== "DUPLICATE_READING") || readings.some((item) => dateOnly(item.readingDate) === completedDate && item.readingMileage !== parsed.mileage)) throw new SafeActionError({ code: "VISIT_MILEAGE_REVIEW_REQUIRED", message: "This reading conflicts with mileage history. Review the vehicle reading, or complete without mileage and resolve it later.", status: 409 });
+      if (!readings.some((item) => dateOnly(item.readingDate) === completedDate && item.readingMileage === parsed.mileage)) await tx.vehicleMileageReading.create({ data: { shopId: context.shopId, vehicleId: vehicle.id, readingMileage: parsed.mileage, readingDate: date, source: "SHOP_MANUAL_ENTRY", verificationStatus: "VERIFIED", anomalyStatus: "NONE", includedInForecast: true, sourceReferenceType: "AppointmentCompletion", sourceReferenceId: appointment.id, recordedByUserId: context.userId }, select: { id: true } });
+    }
+    for (const service of appointment.services) {
+      let maintenance = service.maintenanceRecordId ? await tx.vehicleMaintenanceRecord.findFirst({ where: { id: service.maintenanceRecordId, shopId: context.shopId, vehicleId: vehicle.id } }) : service.serviceDefinitionId ? await tx.vehicleMaintenanceRecord.findFirst({ where: { shopId: context.shopId, vehicleId: vehicle.id, serviceDefinitionId: service.serviceDefinitionId, isActive: true, archivedAt: null } }) : null;
+      if (!maintenance && service.serviceDefinitionId) maintenance = await tx.vehicleMaintenanceRecord.create({ data: { shopId: context.shopId, vehicleId: vehicle.id, serviceDefinitionId: service.serviceDefinitionId, serviceName: service.serviceName, priceCents: service.priceCents, laborMinutes: service.laborMinutes, createdByUserId: context.userId } });
+      const historyId = `${prefix}${service.id}`;
+      if (alreadyCompleted) {
+        await tx.serviceHistoryRecord.updateMany({ where: { id: historyId, shopId: context.shopId, mileage: null }, data: { mileage: parsed.mileage } });
+      } else {
+        await tx.serviceHistoryRecord.create({ data: { id: historyId, shopId: context.shopId, customerId: appointment.customerId, vehicleId: vehicle.id, serviceDefinitionId: service.serviceDefinitionId, maintenanceRecordId: maintenance?.id, serviceName: service.serviceName, completedAt: date, mileage: parsed.mileage ?? null, laborMinutes: service.laborMinutes, priceCents: 0, notes: "Completed appointment. Actual invoice total is recorded on the appointment; no per-service revenue allocation." }, select: { id: true } });
+      }
+      if (maintenance) {
+        const baseline = serviceCompletionBaselineUpdate(maintenance, date, parsed.mileage ?? null);
+        if (baseline) await tx.vehicleMaintenanceRecord.update({ where: { id: maintenance.id }, data: { ...baseline, status: "HEALTHY", outreachStatus: "NEEDS_OUTREACH", appointmentId: null, updatedByUserId: context.userId } });
+      }
+    }
+    if (!alreadyCompleted) await tx.appointment.update({ where: { id: appointment.id }, data: { status: "COMPLETED", completedAt: date, completedRevenueCents: parsed.completedRevenueCents ?? null, completedLaborMinutes: Math.round((parsed.completedLaborHours ?? appointment.totalLaborMinutes / 60) * 60), notes: parsed.notes ?? appointment.notes }, select: { id: true } });
+    if (!vehicle.lastServiceDate || vehicle.lastServiceDate <= date) await tx.vehicle.update({ where: { id: vehicle.id }, data: { lastServiceDate: date }, select: { id: true } });
+    await tx.customer.updateMany({ where: { id: appointment.customerId, shopId: context.shopId, OR: [{ lastVisit: null }, { lastVisit: { lte: date } }] }, data: { lastVisit: date } });
+    await tx.declinedWorkRecord.updateMany({ where: { appointmentId: appointment.id, shopId: context.shopId }, data: { status: "COMPLETED" } });
+    await tx.maintenanceRevenueOpportunity.updateMany({ where: { shopId: context.shopId, vehicleId: vehicle.id, stage: "BOOKED", OR: [{ id: appointment.opportunityId ?? "" }, { maintenanceRecordId: { in: appointment.services.flatMap((service) => service.maintenanceRecordId ? [service.maintenanceRecordId] : []) } }] }, data: { stage: "COMPLETED", lastActivityAt: date } });
+    await recalculatePersistedDrivingProfile({ tx, context, vehicleId: vehicle.id });
+    const active = await tx.vehicleMaintenanceRecord.findMany({ where: { shopId: context.shopId, vehicleId: vehicle.id, isActive: true, archivedAt: null }, select: { id: true } });
+    await syncMaintenanceRevenueOpportunities(tx, context, active.map((record) => record.id));
+  }, { timeout: 20000 });
 }
 
 export async function importPilotCsvRows(

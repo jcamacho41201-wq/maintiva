@@ -17,9 +17,11 @@ describe("appointment calendar release UI", () => {
   });
 
   it("keeps appointment requests visible from the main dashboard", () => {
-    expect(dashboardPage).toContain("Pending Appointment Requests");
-    expect(dashboardPage).toContain("No appointment requests need review.");
-    expect(dashboardPage).toContain("Review Request");
-    expect(dashboardPage).toContain('href="/appointments"');
+    const attention = readFileSync("src/components/shop-attention.tsx", "utf8");
+    expect(dashboardPage).toContain("<ShopAttention />");
+    expect(attention).toContain("pending.map");
+    expect(attention).toContain("Approve appointment");
+    expect(attention).toContain("store.acceptAppointmentRequest(id)");
+    expect(attention).toContain("store.declineMaintenanceRequest(id");
   });
 });

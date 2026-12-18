@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { AppointmentCompletionDialog } from "@/components/appointment-completion-dialog";
+import { AppointmentFollowupActions } from "@/components/appointment-followup-actions";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -174,7 +176,6 @@ function layoutTimedEvents(events: TimedCalendarEvent[], timeZone: string) {
 export default function AppointmentsPage() {
   const {
     state,
-    completeAppointment,
     acceptAppointmentRequest,
     declineMaintenanceRequest,
   } = useDemoStore();
@@ -185,13 +186,7 @@ export default function AppointmentsPage() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
   const [requestActionError, setRequestActionError] = useState<{ requestId: string; message: string } | null>(null);
-  const [completion, setCompletion] = useState<{
-    appointmentId: string;
-    revenue: string;
-    laborHours: string;
-    completedAt: string;
-    notes: string;
-  } | null>(null);
+  const [completion, setCompletion] = useState<Appointment | null>(null);
 
   useEffect(() => {
     if (window.innerWidth >= 768) return undefined;
@@ -375,21 +370,6 @@ export default function AppointmentsPage() {
     if (appointment.source === "IMPORTED") return "Imported";
     if (appointment.source === "AUTOMATION") return "Queue booked";
     return "Staff booked";
-  }
-
-  function submitCompletion() {
-    if (!completion) return;
-    const revenue = Math.round(Number(completion.revenue) * 100);
-    const laborHours = Number(completion.laborHours);
-    if (!Number.isFinite(revenue) || revenue < 0 || !Number.isFinite(laborHours) || laborHours <= 0) return;
-    completeAppointment({
-      appointmentId: completion.appointmentId,
-      completedRevenueCents: revenue,
-      completedLaborHours: laborHours,
-      completedAt: completion.completedAt,
-      notes: completion.notes,
-    });
-    setCompletion(null);
   }
 
   function renderEvent(event: CalendarEvent) {
@@ -708,7 +688,7 @@ export default function AppointmentsPage() {
         </div>
         <Link href={`/customers/${appointment.customerId}`} className="mt-4 inline-flex rounded-lg border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-800">Open Customer</Link>
         {appointment.status !== "COMPLETED" && (
-          <button onClick={() => setCompletion({ appointmentId: appointment.id, revenue: String((appointment.totalPriceCents / 100).toFixed(2)), laborHours: String(appointment.totalLaborHours), completedAt: new Date().toISOString().slice(0, 10), notes: appointment.notes })} className="mt-4 rounded-lg border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-800">Complete appointment</button>
+          <><button onClick={() => setCompletion(appointment)} className="mt-4 rounded-lg border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-800">Complete appointment</button><AppointmentFollowupActions appointment={appointment} /></>
         )}
       </div>
     );
@@ -881,23 +861,7 @@ export default function AppointmentsPage() {
         </div>
       )}
 
-      {completion && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4">
-          <div className="w-full max-w-lg rounded-lg border border-zinc-200 bg-white p-5 shadow-xl">
-            <h2 className="text-lg font-semibold">Complete appointment</h2>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium">Final revenue<input value={completion.revenue} onChange={(event) => setCompletion({ ...completion, revenue: event.target.value })} type="number" min="0" step="0.01" className="mt-2 h-10 w-full rounded-lg border border-zinc-200 px-3 outline-none focus:border-violet-500" /></label>
-              <label className="text-sm font-medium">Final labor hours<input value={completion.laborHours} onChange={(event) => setCompletion({ ...completion, laborHours: event.target.value })} type="number" min="0.1" step="0.1" className="mt-2 h-10 w-full rounded-lg border border-zinc-200 px-3 outline-none focus:border-violet-500" /></label>
-              <label className="text-sm font-medium">Completion date<input value={completion.completedAt} onChange={(event) => setCompletion({ ...completion, completedAt: event.target.value })} type="date" className="mt-2 h-10 w-full rounded-lg border border-zinc-200 px-3 outline-none focus:border-violet-500" /></label>
-              <label className="text-sm font-medium sm:col-span-2">Notes<textarea value={completion.notes} onChange={(event) => setCompletion({ ...completion, notes: event.target.value })} rows={3} className="mt-2 w-full rounded-lg border border-zinc-200 px-3 py-2 outline-none focus:border-violet-500" /></label>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button onClick={() => setCompletion(null)} className="rounded-lg border border-zinc-200 px-4 py-2 text-sm font-semibold text-zinc-800">Cancel</button>
-              <button onClick={submitCompletion} className="rounded-lg bg-violet-950 px-4 py-2 text-sm font-semibold text-white">Save completion</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {completion && <AppointmentCompletionDialog appointment={completion} onClose={() => setCompletion(null)} />}
     </div>
   );
 }

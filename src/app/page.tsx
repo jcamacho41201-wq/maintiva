@@ -1,62 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, CalendarClock, CheckCircle2, MessageSquare, TrendingUp, Users, Wallet } from "lucide-react";
+import { ArrowRight, CalendarDays, CheckCircle2, PauseCircle, TrendingUp } from "lucide-react";
 import { useDemoStore } from "@/lib/demo-store";
-import { retentionReport, upcomingRetention } from "@/lib/retention";
-import { formatCurrency, formatDate } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
-import { needsReviewOpportunities } from "@/lib/campaign-review";
-import { groupRevenueOpportunities } from "@/lib/revenue-recovery";
-import { vehicleLabel } from "@/lib/demo-calculations";
+import { dashboardAvailability, dashboardSummary } from "@/lib/dashboard";
+import { ShopAttention } from "@/components/shop-attention";
+import { formatCurrency } from "@/lib/utils";
 
 export default function DashboardPage() {
   const { state, ready, loadError } = useDemoStore();
   if (!ready) return <p role="status" className="py-12 text-zinc-600">Loading shop…</p>;
   if (loadError) return <div role="alert" className="py-12 text-red-800"><h1 className="font-semibold">We could not load your shop.</h1><p>Refresh the page or sign in again.</p></div>;
-  const report = retentionReport(state);
-  const groups = needsReviewOpportunities(state).map((opportunity) => ({ ...groupRevenueOpportunities([opportunity])[0], id: opportunity.id }));
-  const readyValue = groups.reduce((sum, group) => sum + group.estimatedRevenueCents, 0);
-  const pending = state.appointmentRequests.filter((request) => request.shopId === state.shop.id && request.status === "PENDING").sort((a, b) => a.customerSubmittedAt.localeCompare(b.customerSubmittedAt));
-  const upcoming = upcomingRetention(state);
-  const metrics = [
-    { label: "Revenue recovered", value: formatCurrency(report.recoveredRevenueCents), detail: "Recorded completed revenue", icon: Wallet, color: "text-emerald-700" },
-    { label: "Customers returned", value: report.customersReturned, detail: "Completed Maintiva appointments", icon: Users, color: "text-emerald-700" },
-    { label: "Appointments generated", value: report.appointmentsGenerated, detail: "Scheduled through today", icon: CalendarClock, color: "text-blue-700" },
-    { label: "Customers contacted", value: report.customersContacted, detail: "Confirmed outreach only", icon: MessageSquare, color: "text-blue-700" },
-    { label: "Estimated opportunity", value: formatCurrency(report.estimatedOpportunityCents), detail: "Open, unbooked services", icon: TrendingUp, color: "text-violet-800" },
-    { label: "Subscription ROI", value: "Not available", detail: "Subscription cost not recorded", icon: CheckCircle2, color: "text-zinc-500" },
-  ];
-  return <div className="space-y-8">
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div><p className="text-sm font-medium text-violet-800">Customer retention</p><h1 className="mt-1 text-3xl font-semibold">Bring your next customers back.</h1><p className="mt-2 text-sm text-zinc-600">{state.shop.name} · Retention overview · All time through {formatDate(report.through)}</p></div>
-      <Link href="/campaigns" className="inline-flex items-center gap-2 rounded-lg bg-violet-950 px-4 py-3 text-sm font-semibold text-white">Review opportunities <ArrowRight className="h-4 w-4" /></Link>
-    </header>
-    <section aria-label="Retention metrics" className="grid grid-cols-2 divide-y divide-zinc-200 border-y border-zinc-200 xl:grid-cols-3">
-      {metrics.map(({ label, value, detail, icon: Icon, color }) => <div key={label} className="min-w-0 py-5 pr-4"><div className="flex items-center gap-2 text-sm text-zinc-600"><Icon className={`h-4 w-4 ${color}`} />{label}</div><p className={`mt-2 break-words text-2xl font-semibold ${color}`}>{value}</p><p className="mt-1 text-xs text-zinc-500">{detail}</p></div>)}
+  const report = dashboardSummary(state);
+  const availability = dashboardAvailability(state);
+  const date = (value: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: state.shop.timezone }).format(new Date(value));
+  const customerName = (id: string) => { const customer = state.customers.find((item) => item.id === id && item.shopId === state.shop.id); return customer ? `${customer.firstName} ${customer.lastName}` : "Customer unavailable"; };
+  const vehicleName = (id: string) => {
+    const vehicle = state.vehicles.find((item) => item.id === id && item.shopId === state.shop.id);
+    return vehicle ? `${vehicle.year} ${vehicle.make} ${vehicle.model}` : "Vehicle unavailable";
+  };
+  return <div className="mx-auto max-w-6xl space-y-8">
+    <header><p className="text-sm text-zinc-500">{state.shop.name}</p><h1 className="mt-1 text-3xl font-semibold">Your shop at a glance</h1><p className="mt-2 text-sm text-zinc-600">{new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: state.shop.timezone }).format(new Date())}</p></header>
+    {state.shop.isDemo && <p role="status" className="border-l-4 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">Demo workspace · Example bookings and revenue, not real business results.</p>}
+    <section aria-label="Monthly Maintiva results" className="flex flex-wrap items-center gap-6 border-y border-violet-200 bg-violet-50 px-5 py-7 sm:px-8">
+      <TrendingUp className="hidden h-12 w-12 shrink-0 text-violet-700 sm:block" />
+      <div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-violet-950">Revenue recovered this month</h2><p className="mt-2 break-all text-4xl font-bold text-violet-950 sm:text-5xl">{formatCurrency(report.recoveredRevenueCents)}</p><p className="mt-2 text-xs text-zinc-600">Recorded revenue from completed Maintiva jobs</p></div>
+      <div className="grid w-full gap-4 border-t border-violet-200 pt-5 text-sm sm:w-auto sm:border-l sm:border-t-0 sm:pl-7 sm:pt-0"><p className="flex items-center gap-3"><CheckCircle2 className="h-5 w-5 text-emerald-700" /><strong>{report.completedCount}</strong> completed jobs</p><p className="flex items-center gap-3"><CalendarDays className="h-5 w-5 text-violet-800" /><strong>{report.appointmentsGenerated}</strong> appointments generated</p></div>
     </section>
-    {report.missingRevenueCount > 0 && <p className="text-sm text-amber-800">{report.missingRevenueCount} completed appointment(s) have no recorded revenue and are excluded from recovered revenue.</p>}
-    <section aria-labelledby="ready-heading">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 id="ready-heading" className="text-xl font-semibold">Needs review</h2><p className="mt-1 text-sm text-zinc-600">{groups.length} opportunities need review · {formatCurrency(readyValue)} estimated opportunity</p></div><Link href="/campaigns" className="text-sm font-semibold text-violet-900">Review all →</Link></div>
-      <div className="divide-y divide-zinc-200 border-y border-zinc-200">
-        {groups.slice(0, 5).map((group) => <div key={group.id} className="grid gap-3 py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]">
-          <div><Link className="font-semibold hover:underline" href={`/customers/${group.customerId}`}>{group.customerName}</Link><p className="mt-1 text-sm text-zinc-500">{group.vehicleLabel}</p><div className="mt-2"><Badge variant="purple">Awaiting review</Badge></div></div>
-          <div><p className="text-sm font-medium">{group.recommendedServices.join(", ")}</p><p className="mt-1 text-sm text-zinc-600">{group.explanation}</p><p className="mt-1 text-xs text-zinc-500">{group.opportunities[0]?.dueDate ? `Estimated due ${formatDate(group.opportunities[0].dueDate)}` : "Due timing based on available service history"}</p></div>
-          <div className="flex items-center justify-between gap-4 md:block md:text-right"><p className="font-semibold">{formatCurrency(group.estimatedRevenueCents)}</p><Link href={`/campaigns?opportunity=${encodeURIComponent(group.id)}`} className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-violet-900">Review <ArrowRight className="h-4 w-4" /></Link></div>
-        </div>)}
-        {!groups.length && <div className="py-8"><p className="font-medium">No opportunities need review.</p><p className="mt-1 text-sm text-zinc-600">Review upcoming services or add a completed service visit to start the next retention cycle.</p><Link href="/visits/new" className="mt-3 inline-block text-sm font-semibold text-violet-900">Add Service Visit</Link></div>}
-      </div>
+    {report.missingRevenueCount > 0 && <p className="text-sm text-amber-800">{report.missingRevenueCount} completed jobs need recorded revenue and are excluded from the total.</p>}
+    <ShopAttention />
+    <section aria-labelledby="bookings-heading"><div className="mb-3 flex items-center justify-between gap-3"><h2 id="bookings-heading" className="text-xl font-semibold">Upcoming Maintiva bookings</h2><Link href="/appointments" className="text-sm font-semibold text-violet-900">View all</Link></div><div className="divide-y divide-zinc-200 border-y border-zinc-200">{report.upcoming.slice(0, 4).map((appointment) => <Link href="/appointments" key={appointment.id} className="flex flex-wrap items-center gap-4 py-4 hover:bg-zinc-50"><CalendarDays className="h-5 w-5 shrink-0 text-violet-800" /><div className="min-w-0 flex-1"><p className="font-semibold">{customerName(appointment.customerId)}</p><p className="mt-1 text-sm text-zinc-600">{vehicleName(appointment.vehicleId)}</p><p className="mt-1 text-sm text-zinc-600">{appointment.serviceNames.join(", ")}</p></div><div className="text-sm"><p>{date(appointment.scheduledStart)}</p><p className="mt-1 text-xs text-zinc-500">{formatCurrency(appointment.totalPriceCents)} estimated</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">{appointment.status.replaceAll("_", " ").toLowerCase()}</span></Link>)}{!report.upcoming.length && <p className="py-6 text-sm text-zinc-500">No upcoming Maintiva bookings.</p>}</div></section>
+    <section aria-labelledby="availability-heading"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="availability-heading" className="text-xl font-semibold">Booking availability</h2><p className="mt-1 text-xs text-zinc-500">Next 7 days · {state.shop.timezone}</p></div><Link href="/settings/smart-maintenance-blocks" className="inline-flex items-center gap-2 text-sm font-semibold text-violet-900">Manage windows <ArrowRight className="h-4 w-4" /></Link></div>
+      {!availability.rows.length ? <p className="mt-4 border-y border-zinc-200 py-6 text-sm text-zinc-500">No active service windows. <Link href="/settings/smart-maintenance-blocks" className="font-semibold text-violet-900">Add a booking window</Link></p> : <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Weekly service availability"><table className="w-full min-w-[780px] border-separate border-spacing-1 text-left text-xs"><thead><tr><th className="w-44 p-2 font-medium text-zinc-500">Service / window</th>{availability.days.map((day) => <th key={day} className="p-2 text-center font-medium text-zinc-600">{new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`))}</th>)}</tr></thead><tbody>{availability.rows.slice(0, 4).map((row) => <tr key={row.id}><th className="p-2 font-medium">{row.name}<span className="mt-1 block text-xs font-normal text-zinc-500">{row.blockName}</span></th>{row.days.map((cell) => <td key={cell.day} className={`h-16 rounded-md p-2 text-center ${cell.status === "OPEN" ? "bg-violet-50 text-violet-900" : cell.status === "FULL" ? "bg-amber-50 text-amber-900" : "bg-zinc-100 text-zinc-500"}`}><span className="block font-semibold">{cell.status === "OPEN" ? `${cell.slot!.remainingVehicles} open` : cell.status === "FULL" ? "Full" : "Unavailable"}</span>{cell.slot && <span className="mt-1 block">{cell.slot.label}</span>}</td>)}</tr>)}</tbody></table></div>}
+      <p className="mt-3 text-xs text-zinc-500">Check your primary shop calendar before confirming. <Link href="/appointments" className="font-medium text-violet-900">Full calendar</Link></p>
     </section>
-    <div className="grid gap-8 xl:grid-cols-2">
-      <section><div className="mb-4 flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Pending Appointment Requests</h2><Link href="/appointments" className="text-sm font-semibold text-violet-900">View all</Link></div>
-        {pending.length === 0 ? <p className="border-t border-zinc-200 py-5 text-sm text-zinc-500">No appointment requests need review.</p> : <div className="divide-y divide-zinc-200 border-y border-zinc-200">{pending.slice(0, 4).map((request) => {
-          const customer = state.customers.find((item) => item.id === request.customerId);
-          const vehicle = state.vehicles.find((item) => item.id === request.vehicleId);
-          return <div key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><p className="font-medium">{customer?.firstName} {customer?.lastName}</p><p className="text-sm text-zinc-500">{vehicle ? vehicleLabel(vehicle) : "Vehicle"}</p><p className="mt-1 text-sm">{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: state.shop.timezone }).format(new Date(request.requestedStart))}</p></div><Link href="/appointments" className="rounded-lg border border-amber-300 px-3 py-2 text-sm font-semibold text-amber-900">Review Request</Link></div>;
-        })}</div>}
-      </section>
-      <section><h2 className="text-xl font-semibold">Upcoming Opportunities</h2><p className="mt-1 text-sm text-zinc-500">Cumulative forecasts from active service assignments. Estimates, not recovered revenue.</p><div className="mt-4 divide-y divide-zinc-200 border-y border-zinc-200">{upcoming.map((window) => <div key={window.days} className="flex items-center justify-between gap-3 py-4"><div><p className="font-medium">Next {window.days} days</p><p className="text-sm text-zinc-500">{window.items.length} services · {new Set(window.items.map((item) => item.customerId)).size} customers</p></div><p className="font-semibold">{formatCurrency(window.valueCents)}</p></div>)}</div></section>
-    </div>
-    <footer className="flex flex-wrap justify-between gap-3 border-t border-zinc-200 pt-4 text-sm text-zinc-500"><p>Shop management software runs today&apos;s work. Maintiva creates tomorrow&apos;s.</p><Link href="/analytics" className="font-medium text-violet-900">View revenue attribution</Link></footer>
+    <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 pt-4 text-sm text-zinc-600"><span className="inline-flex items-center gap-2"><PauseCircle className="h-4 w-4" />Automated outreach disabled · No automatic SMS sends</span><Link href="/analytics" className="font-medium text-violet-900">View results</Link></footer>
   </div>;
 }
