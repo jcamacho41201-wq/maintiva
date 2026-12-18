@@ -42,8 +42,8 @@ const activeRequestStatuses = ["PENDING", "APPROVED", "ALTERNATE_PROPOSED", "CUS
 const noEligibleBlockMessage = "No Smart Maintenance Block currently supports this service.";
 
 // Called under the shop capacity lock. Manual bookings outside blocks remain supported.
-export async function validateManualBlockCapacity(tx: Prisma.TransactionClient, shopId: string, startsAt: Date, endsAt: Date, laborMinutes: number) {
-  const data = await loadAvailabilityInputs(tx, shopId, new Date());
+export async function validateManualBlockCapacity(tx: Prisma.TransactionClient, shopId: string, startsAt: Date, endsAt: Date, laborMinutes: number, excludeAppointmentId?: string) {
+  const data = await loadAvailabilityInputs(tx, shopId, new Date(), { excludeAppointmentId });
   if (data.blackouts.some((item) => !item.blockId && startsAt < new Date(item.endsAt) && endsAt > new Date(item.startsAt))) {
     throw new SafeActionError({ code: "APPOINTMENT_SLOT_UNAVAILABLE", message: "The shop is unavailable at this time.", status: 409 });
   }
@@ -382,6 +382,7 @@ function toCommitment(request: {
 }
 
 async function loadAvailabilityInputs(client: AppointmentRequestWorkflowClient, shopId: string, now: Date, options?: {
+  excludeAppointmentId?: string;
   blockId?: string;
   serviceDefinitionIds?: string[];
   excludeRequestId?: string;
@@ -405,6 +406,7 @@ async function loadAvailabilityInputs(client: AppointmentRequestWorkflowClient, 
     client.appointment.findMany({
       where: {
         shopId,
+        ...(options?.excludeAppointmentId ? { id: { not: options.excludeAppointmentId } } : {}),
         status: { in: ["REQUESTED", "CONFIRMED", "IN_PROGRESS"] },
       },
       select: { shopId: true, scheduledStart: true, scheduledEnd: true, status: true, totalLaborMinutes: true },

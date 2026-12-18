@@ -63,9 +63,9 @@ describe("single opportunity review queue", () => {
     const overview = readFileSync("src/app/page.tsx", "utf8");
     const queue = readFileSync("src/app/campaigns/page.tsx", "utf8");
     const editor = readFileSync("src/components/contact-customer-modal.tsx", "utf8");
-    expect(overview).toContain("needsReviewOpportunities(state)");
+    expect(overview).toContain("<ShopAttention />");
     expect(queue).toContain("needsReviewOpportunities(state)");
-    expect(overview).toContain('href="/campaigns"');
+    expect(readFileSync("src/components/app-shell.tsx", "utf8")).toContain('"/campaigns"');
     expect(queue).toContain("opportunityIds: [selected.id]");
     expect(queue).toContain('smsDisabledReason="SMS provider is not connected yet. Live sending is disabled."');
     expect(editor).toContain("if (smsDisabledReason) { setError(smsDisabledReason); return; }");

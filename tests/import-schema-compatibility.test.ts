@@ -59,7 +59,7 @@ describe("import production schema compatibility", () => {
     expect(bookBody).toContain("APPOINTMENT_SLOT_UNAVAILABLE");
     expect(bookBody).not.toContain("bookingLinkId");
     expect(completeBody).toContain("select: baselineAppointmentWithServicesSelect");
-    expect(completeBody).toContain("select: baselineAppointmentSelect");
+    expect(completeBody).toContain("select: { id: true }");
     expect(completeBody).not.toContain("include: { services: true }");
     expect(completeBody).not.toContain("bookingLinkId");
   });

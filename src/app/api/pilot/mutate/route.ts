@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { appointmentCompletionSchema, appointmentChangeSchema } from "@/lib/appointment-completion";
 import {
   type AuthenticatedShopContext,
   AuthRequiredError,
@@ -16,6 +17,7 @@ import {
   bookPilotAppointment,
   buildPilotState,
   completePilotAppointment,
+  changePilotAppointment,
   createPilotBookingLink,
   deletePilotCustomer,
   declinePilotAppointmentRequest,
@@ -245,15 +247,10 @@ const mutationSchema = z.discriminatedUnion("action", [
       opportunityIds: z.array(z.string().min(1)).min(1),
     }),
   }),
+  z.object({ action: z.literal("changeAppointment"), payload: appointmentChangeSchema }),
   z.object({
     action: z.literal("completeAppointment"),
-    payload: z.object({
-      appointmentId: z.string().min(1),
-      completedRevenueCents: z.number().int().nonnegative(),
-      completedLaborHours: z.number().positive(),
-      completedAt: z.string().min(8),
-      notes: z.string().optional(),
-    }),
+    payload: appointmentCompletionSchema,
   }),
   z.object({
     action: z.literal("approveAppointmentRequest"),
@@ -491,6 +488,10 @@ export async function POST(request: Request) {
         break;
       case "completeAppointment":
         await completePilotAppointment(context, body.payload);
+        mutationCommitted = true;
+        break;
+      case "changeAppointment":
+        await changePilotAppointment(context, body.payload);
         mutationCommitted = true;
         break;
       case "approveAppointmentRequest":

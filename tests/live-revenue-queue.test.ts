@@ -184,7 +184,7 @@ describe("revenue queue synchronization guardrails", () => {
     expect(dashboardPageSource).not.toContain("RecommendationModal");
     expect(dashboardPageSource).not.toContain("Generate message");
     expect(dashboardPageSource).not.toContain("canRecommend");
-    expect(dashboardPageSource).toContain('href="/campaigns"');
+    expect(dashboardPageSource).toContain("<ShopAttention />");
     expect(readFileSync(join(process.cwd(), "src/lib/retention.ts"), "utf8")).toContain("canContactCustomerForDraft(customer)");
     expect(readFileSync(join(process.cwd(), "src/app/outreach/page.tsx"), "utf8")).toContain('@/app/automation/page');
     expect(contactModalSource).toContain('title="Contact customer"');

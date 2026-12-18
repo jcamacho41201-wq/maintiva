@@ -16,7 +16,7 @@ export function dashboardSummary(state: DemoState, now = new Date()) {
   return {
     ...report,
     appointmentsGenerated: generated.length,
-    upcoming: attributed.filter((item) => ["REQUESTED", "CONFIRMED", "IN_PROGRESS"].includes(item.status) && Date.parse(item.scheduledEnd) > now.getTime()).sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart)),
+    upcoming: attributed.filter((item) => ["CONFIRMED", "IN_PROGRESS"].includes(item.status) && Date.parse(item.scheduledEnd) > now.getTime()).sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart)),
     pending: state.appointmentRequests.filter((item) => item.shopId === state.shop.id && item.status === "PENDING" && Date.parse(item.expiresAt) > now.getTime()),
   };
 }
