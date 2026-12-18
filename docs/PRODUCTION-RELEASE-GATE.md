@@ -1,6 +1,7 @@
 # Production release gate
 
-Prepared December 18, 2026. Production migration and merges remain unexecuted.
+Prepared December 18, 2026. Production migration was explicitly approved and
+successfully applied on December 18. PR merges follow verified security repair.
 Release order after explicit migration approval: repair and verify production,
 merge PR 31, retarget/update PR 32 against main, rerun checks, then merge PR 32.
 Both merges can trigger Vercel production builds; neither may precede security
@@ -79,7 +80,16 @@ forward correction, not a database reset or indiscriminate data restore.
 
 ## Approval boundary
 
-Only after owner approval, apply this one file to linked project
+Approved production application completed with exit code 0. The read-only
+`scripts/verify-production-rls.sql` passed against the linked production project,
+including effective grants, anonymous SELECT denial, all active members' own-shop
+customer counts and cross-shop visibility checks, absent-identity denial,
+membership write privileges and backend reads. No test records were inserted.
+Customer (422), Vehicle (427) and Appointment (286) counts and full-row content
+fingerprints are identical before/after. Production health remains HTTP 200.
+Migration history was not repaired and no other migration was applied.
+
+The approved command applied this one file to linked project
 `eztwyngcbksdbiccxoyx` using:
 
 ```sh
