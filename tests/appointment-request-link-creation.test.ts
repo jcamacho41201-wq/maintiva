@@ -10,7 +10,7 @@ function source(file: string) {
 describe("appointment request link creation", () => {
   it("makes the Revenue Queue link button actionable and never silent", () => {
     const modal = source("src/components/contact-customer-modal.tsx");
-    const reviewPage = source("src/app/campaigns/page.tsx");
+    const reviewPage = source("src/components/retention-opportunities.tsx");
 
     expect(modal).toContain("async function createLink()");
     expect(modal).toContain('setCreatingLink(true)');

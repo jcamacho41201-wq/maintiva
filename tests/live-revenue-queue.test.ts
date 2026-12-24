@@ -133,7 +133,7 @@ describe("live revenue queue data source", () => {
 
 describe("revenue queue synchronization guardrails", () => {
   const pilotStateSource = readFileSync(join(process.cwd(), "src/lib/pilot-state.ts"), "utf8");
-  const automationPageSource = readFileSync(join(process.cwd(), "src/app/campaigns/page.tsx"), "utf8");
+  const automationPageSource = readFileSync(join(process.cwd(), "src/components/retention-opportunities.tsx"), "utf8");
   const dashboardPageSource = readFileSync(join(process.cwd(), "src/app/page.tsx"), "utf8");
   const contactModalSource = readFileSync(join(process.cwd(), "src/components/contact-customer-modal.tsx"), "utf8");
   const contactWorkflowSource = readFileSync(join(process.cwd(), "src/lib/contact-workflow.ts"), "utf8");

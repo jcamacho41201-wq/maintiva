@@ -101,12 +101,13 @@ export default function CustomersPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Customers</h1>
+          <h1 className="text-3xl font-semibold">Customers &amp; Vehicles</h1>
           <p className="mt-2 text-sm text-zinc-600">
             Search, filter, and prioritize customers by value, consent, and predicted maintenance.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/vehicles" className="inline-flex items-center rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold">All vehicles</Link>
           <Link
             href="/import"
             className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-800"

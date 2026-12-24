@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Download, Printer } from "lucide-react";
 import { useDemoStore } from "@/lib/demo-store";
-import { retentionReport, type ReportRange } from "@/lib/retention";
+import { monthlyRetentionResults, retentionReport, type ReportRange } from "@/lib/retention";
 import { formatCurrency } from "@/lib/utils";
 
 function downloadCsv(rows: string[][]) {
@@ -22,6 +22,7 @@ export default function AnalyticsPage() {
   const report = retentionReport(state, range);
   if (!ready) return <p role="status">Loading results...</p>;
   if (loadError) return <p role="alert">Results could not be loaded.</p>;
+  const monthly = monthlyRetentionResults(state);
   const primary = [
     ["Recovered revenue", formatCurrency(report.recoveredRevenueCents)],
     ["Completed jobs", String(report.completedCount)],
@@ -29,6 +30,7 @@ export default function AnalyticsPage() {
     ["Customers returned", String(report.customersReturned)],
   ];
   const secondary = [
+    ["Eligible customers for manual outreach (current)", String(report.eligibleCustomerCount)],
     ["Customers contacted", String(report.customersContacted)],
     ["Customer responses", String(report.customerResponses)],
     ["Appointment requests", String(report.requestCount)],
@@ -36,8 +38,10 @@ export default function AnalyticsPage() {
     ["Contacted customers with a linked booking", report.bookingRate === null ? "Not available" : report.bookingRate + "%"],
     ["Estimated open opportunity value (current)", formatCurrency(report.estimatedOpportunityCents)],
     ["Estimated scheduled value (current)", formatCurrency(report.estimatedScheduledCents)],
+    ["Other / unverified completed jobs (excluded)", String(report.unverifiedCompletedCount)],
+    ["Other / unverified recorded revenue (excluded)", formatCurrency(report.unverifiedRevenueCents)],
   ];
-  const csv = [["Metric", "Value"], ...primary, ...secondary, ["Period start", report.from], ["Period end", report.through], ["Revenue missing", String(report.missingRevenueCount)]];
+  const csv = [["Metric", "Value"], ...primary, ...secondary, ["Period start", report.from], ["Period end", report.through], ["Revenue missing", String(report.missingRevenueCount)], ...monthly.flatMap((item) => [[`${item.month} recorded revenue`, formatCurrency(item.revenueCents)], [`${item.month} completed jobs`, String(item.completed)]])];
   return <div className="mx-auto max-w-6xl space-y-7">
     <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-semibold">Results</h1><p className="mt-2 text-sm text-zinc-600">Business brought back through Maintiva.</p></div>
       <div className="flex flex-wrap items-center gap-2">
@@ -53,6 +57,9 @@ export default function AnalyticsPage() {
     <div className="space-y-2 text-sm text-zinc-600"><p>{report.from === "0000-01-01" ? "All time" : report.from} through {report.through} · {state.shop.timezone}</p><p>Revenue, completed jobs and returned customers use completion date. Appointments generated use creation date. Maintiva-attributed appointments only.</p>{report.missingRevenueCount > 0 && <p className="text-amber-800">{report.missingRevenueCount} completed jobs have no recorded invoice amount and are excluded from revenue.</p>}</div>
     <details className="border-y border-zinc-200 py-5"><summary className="cursor-pointer font-semibold">Outreach and future business</summary>
       <dl className="mt-5 divide-y divide-zinc-200">{secondary.map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-3 py-3 text-sm"><dt className="text-zinc-600">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
+      <h3 className="mt-6 text-sm font-semibold">Monthly recorded results</h3>
+      <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="py-2">Month</th><th>Revenue</th><th>Jobs</th></tr></thead><tbody>{monthly.map((item) => <tr key={item.month} className="border-t border-zinc-200"><td className="py-2">{item.month}</td><td>{formatCurrency(item.revenueCents)}</td><td>{item.completed}</td></tr>)}</tbody></table></div>
+      <p className="mt-3 text-xs text-zinc-500">Other and unverified records remain in the shop history but are excluded from Maintiva performance. Attribution requires an explicit Maintiva source and a linked opportunity, booking link, accepted request, or recorded outreach. Imported appointments are excluded.</p>
       <p className="mt-4 text-xs leading-5 text-zinc-500">Response and booking rates use customers contacted in this period. Booking conversion requires the same linked opportunity and a contact before the booking. Returns may follow older outreach and are not a conversion rate. Current opportunity and scheduled values are estimates, not recovered revenue.</p>
     </details>
   </div>;

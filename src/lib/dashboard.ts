@@ -1,13 +1,13 @@
 import type { DemoState } from "@/lib/demo-data";
-import { retentionReport } from "@/lib/retention";
+import { hasRetentionAttribution, retentionReport, type ReportRange } from "@/lib/retention";
 import { addCalendarDays, normalizeDateOnly } from "@/lib/forecast-dates";
 import { calculateSmartMaintenanceBlockAvailability } from "@/lib/smart-maintenance-blocks";
 import { appointmentRequestCommitments } from "@/lib/appointment-requests";
 
-export function dashboardSummary(state: DemoState, now = new Date()) {
+export function dashboardSummary(state: DemoState, now = new Date(), range: ReportRange = "MONTH") {
   const today = normalizeDateOnly(now.toISOString(), state.shop.timezone);
-  const report = retentionReport({ ...state, forecastAsOfDate: today }, "MONTH");
-  const attributed = state.appointments.filter((item) => item.shopId === state.shop.id && item.attributionSource === "MAINTIVA_OUTREACH");
+  const report = retentionReport({ ...state, forecastAsOfDate: today }, range);
+  const attributed = state.appointments.filter((item) => hasRetentionAttribution(state, item));
   return {
     ...report,
     upcoming: attributed.filter((item) => ["CONFIRMED", "IN_PROGRESS"].includes(item.status) && Date.parse(item.scheduledEnd) > now.getTime()).sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart)),

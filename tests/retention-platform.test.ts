@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createInitialDemoState, type Appointment, type OutreachRecord } from "@/lib/demo-data";
-import { customerRetentionTimeline, isRecordedContact, readyForOutreach, retentionReport, upcomingRetention } from "@/lib/retention";
+import { customerRetentionTimeline, isRecordedContact, monthlyRetentionResults, readyForOutreach, retentionReport, upcomingRetention } from "@/lib/retention";
 import { serviceVisitSchema } from "@/lib/service-visit";
 import { smsLength } from "@/lib/sms-length";
 import { outreachApprovalKey } from "@/lib/outreach-approval";
@@ -17,7 +17,7 @@ function fixture() {
 }
 
 function appointment(overrides: Partial<Appointment> = {}): Appointment {
-  return { id: "a", shopId: fixture().shop.id, customerId: "c", vehicleId: "v", maintenanceRecordIds: [], serviceNames: ["Oil"], scheduledStart: "2026-08-10T12:00:00Z", scheduledEnd: "2026-08-10T13:00:00Z", status: "COMPLETED", totalPriceCents: 50000, totalLaborHours: 1, source: "AUTOMATION", attributionSource: "MAINTIVA_OUTREACH", completedAt: "2026-08-10T13:00:00Z", notes: "", ...overrides };
+  return { id: "a", shopId: fixture().shop.id, customerId: "c", vehicleId: "v", maintenanceRecordIds: [], serviceNames: ["Oil"], scheduledStart: "2026-08-10T12:00:00Z", scheduledEnd: "2026-08-10T13:00:00Z", status: "COMPLETED", totalPriceCents: 50000, totalLaborHours: 1, source: "AUTOMATION", attributionSource: "MAINTIVA_OUTREACH", opportunityId: "verified-opportunity", completedAt: "2026-08-10T13:00:00Z", notes: "", ...overrides };
 }
 
 function contact(overrides: Partial<OutreachRecord> = {}): OutreachRecord {
@@ -25,6 +25,19 @@ function contact(overrides: Partial<OutreachRecord> = {}): OutreachRecord {
 }
 
 describe("conservative retention attribution", () => {
+  it("keeps monthly trends on completed actual revenue with month boundaries", () => {
+    const state = fixture();
+    state.appointments = [appointment({ completedAt: "2026-07-31T23:00:00-04:00", completedRevenueCents: 5000 }), appointment({ id: "august", completedRevenueCents: 7000 })];
+    const months = monthlyRetentionResults(state);
+    expect(months).toHaveLength(6);
+    expect(months.at(-2)).toMatchObject({ month: "2026-07", revenueCents: 5000 });
+    expect(months.at(-1)).toMatchObject({ month: "2026-08", revenueCents: 7000 });
+  });
+  it("separates unlinked legacy and imported revenue from verified recovery", () => {
+    const state = fixture();
+    state.appointments = [appointment({ opportunityId: undefined, completedRevenueCents: 10000 }), appointment({ id: "import", source: "IMPORTED", completedRevenueCents: 20000 }), appointment({ id: "verified", completedRevenueCents: 30000 })];
+    expect(retentionReport(state)).toMatchObject({ recoveredRevenueCents: 30000, completedCount: 1, unverifiedCompletedCount: 2, unverifiedRevenueCents: 30000 });
+  });
   it("counts generated appointments by creation date, not scheduled date", () => {
     const state = fixture();
     state.appointments = [appointment({ createdAt: "2026-08-01", scheduledStart: "2026-09-01" }), appointment({ id: "old", createdAt: "2026-07-01" }), appointment({ id: "undated" })];

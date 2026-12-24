@@ -4,6 +4,7 @@ export function messageStatus(record: OutreachRecord) {
   if (record.smsDeliveryStatus === "SIMULATED") return "Simulated · Not sent";
   if (record.smsFailureCode === "SMS_PROVIDER_NOT_CONFIGURED") return "Not sent";
   if (!record.smsDeliveryStatus && record.status === "DRAFTED") return "Draft · Not sent";
+  if (!record.smsDeliveryStatus && record.status === "MANUALLY_SENT") return "Manual contact recorded · Delivery unverified";
   return (record.smsDeliveryStatus ?? record.status).toLowerCase().replaceAll("_", " ");
 }
 

@@ -73,7 +73,7 @@ describe("single opportunity review queue", () => {
 
   it("shares the Overview count and keeps live sends blocked in embedded review", () => {
     const overview = readFileSync("src/app/page.tsx", "utf8");
-    const queue = readFileSync("src/app/campaigns/page.tsx", "utf8");
+    const queue = readFileSync("src/components/retention-opportunities.tsx", "utf8");
     const editor = readFileSync("src/components/contact-customer-modal.tsx", "utf8");
     expect(overview).toContain("<ShopAttention />");
     expect(queue).toContain("needsReviewOpportunities(state)");
