@@ -1,4 +1,4 @@
-import type { DemoState, OutreachRecord } from "@/lib/demo-data";
+import type { Appointment, DemoState, OutreachRecord } from "@/lib/demo-data";
 import { buildRevenueOpportunities, groupRevenueOpportunities, type RevenueOpportunity } from "@/lib/revenue-recovery";
 import { getRecommendedRecords, resolveVehicleForecastMileage, stateForecastAsOfDate } from "@/lib/demo-calculations";
 import { resolveMaintenanceInterval } from "@/lib/service-intervals";
@@ -48,6 +48,15 @@ export function readyForOutreach(state: DemoState) {
 
 export type ReportRange = "ALL" | "MONTH" | "30_DAYS" | "QUARTER";
 
+export function hasRetentionAttribution(state: DemoState, appointment: Appointment) {
+  if (appointment.shopId !== state.shop.id || appointment.attributionSource !== "MAINTIVA_OUTREACH" || appointment.source === "IMPORTED") return false;
+  // Persisted opportunity/booking relationships establish provenance; a legacy
+  // AUTOMATION label by itself does not. Do not infer attribution from dates.
+  return Boolean(appointment.opportunityId || appointment.bookingLinkId ||
+    state.outreachRecords.some((record) => record.id === appointment.outreachRecordId && record.shopId === appointment.shopId && record.customerId === appointment.customerId && record.vehicleId === appointment.vehicleId && isRecordedContact(record)) ||
+    state.appointmentRequests.some((request) => request.finalAppointmentId === appointment.id && request.shopId === appointment.shopId && request.customerId === appointment.customerId && request.vehicleId === appointment.vehicleId));
+}
+
 export function retentionReport(state: DemoState, range: ReportRange = "ALL") {
   const today = stateForecastAsOfDate(state);
   const monthStart = `${today.slice(0, 7)}-01`;
@@ -62,13 +71,19 @@ export function retentionReport(state: DemoState, range: ReportRange = "ALL") {
   const contacts = state.outreachRecords.filter((item) => item.shopId === state.shop.id && isRecordedContact(item) && inRange(item.smsSentAt ?? item.manuallySentAt ?? item.sentAt));
   const contactedIds = new Set(contacts.map((item) => item.customerId));
   const responses = new Set(contacts.filter((item) => item.responseStatus !== "NO_RESPONSE").map((item) => item.customerId));
-  const appointments = state.appointments.filter((item) => item.shopId === state.shop.id && item.attributionSource === "MAINTIVA_OUTREACH" && !["CANCELLED", "NO_SHOW"].includes(item.status));
+  const appointments = state.appointments.filter((item) => hasRetentionAttribution(state, item) && !["CANCELLED", "NO_SHOW"].includes(item.status));
+  const unverified = state.appointments.filter((item) => item.shopId === state.shop.id && item.status === "COMPLETED" && inRange(item.completedAt) && !hasRetentionAttribution(state, item));
   const completed = appointments.filter((item) => item.status === "COMPLETED" && inRange(item.completedAt));
   const recordedRevenue = completed.filter((item) => item.completedRevenueCents !== undefined && Number.isFinite(item.completedRevenueCents) && item.completedRevenueCents >= 0);
-  // Appointment has no creation timestamp in the client contract; use scheduled date and label it explicitly.
-  const scheduled = appointments.filter((item) => inRange(item.scheduledStart));
-  const bookedCustomerIds = new Set(scheduled.map((item) => item.customerId));
-  const converted = [...contactedIds].filter((id) => bookedCustomerIds.has(id)).length;
+  // Match Overview: count generation by known creation date, never by visit date.
+  const generated = appointments.filter((item) => inRange(item.createdAt));
+  // Conversion requires a linked opportunity and contact before booking, within
+  // the selected contact cohort. Unrelated visits do not establish conversion.
+  const converted = new Set(contacts.filter((contact) => contact.opportunityId && generated.some((appointment) =>
+    appointment.customerId === contact.customerId && appointment.vehicleId === contact.vehicleId &&
+    appointment.opportunityId === contact.opportunityId &&
+    Date.parse(appointment.createdAt!) >= Date.parse(contact.smsSentAt ?? contact.manuallySentAt ?? contact.sentAt),
+  )).map((contact) => contact.customerId)).size;
   const recoveredRevenueCents = recordedRevenue.reduce((sum, item) => sum + item.completedRevenueCents!, 0);
   const pendingRequests = state.appointmentRequests.filter((item) => item.shopId === state.shop.id && item.status === "PENDING");
   const deferredRevenueCents = recordedRevenue.filter((appointment) => {
@@ -83,17 +98,32 @@ export function retentionReport(state: DemoState, range: ReportRange = "ALL") {
     customersReturned: new Set(completed.map((item) => item.customerId)).size,
     customersContacted: contactedIds.size,
     customerResponses: responses.size,
-    appointmentsGenerated: scheduled.length,
+    appointmentsGenerated: generated.length,
     pendingRequests: pendingRequests.length,
     requestCount: state.appointmentRequests.filter((item) => item.shopId === state.shop.id && inRange(item.customerSubmittedAt)).length,
     missingRevenueCount: completed.length - recordedRevenue.length,
     completedCount: completed.length,
+    unverifiedCompletedCount: unverified.length,
+    unverifiedRevenueCents: unverified.reduce((sum, item) => sum + (Number.isFinite(item.completedRevenueCents) && item.completedRevenueCents! >= 0 ? item.completedRevenueCents! : 0), 0),
+    eligibleCustomerCount: new Set(readyForOutreach(state).map((group) => group.customerId)).size,
     estimatedScheduledCents: appointments.filter((item) => ["REQUESTED", "CONFIRMED", "IN_PROGRESS"].includes(item.status)).reduce((sum, item) => sum + item.totalPriceCents, 0),
     estimatedOpportunityCents: opportunities.filter((item) => ["IDENTIFIED", "CONTACTED", "RESPONDED"].includes(item.stage)).reduce((sum, item) => sum + item.estimatedRevenueCents, 0),
     responseRate: contactedIds.size ? Math.round(responses.size / contactedIds.size * 100) : null,
     bookingRate: contactedIds.size ? Math.round(converted / contactedIds.size * 100) : null,
     roi: null,
   };
+}
+
+export function monthlyRetentionResults(state: DemoState) {
+  const today = stateForecastAsOfDate(state);
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7)) - 1;
+  return Array.from({ length: 6 }, (_, index) => {
+    const offset = 5 - index;
+    const end = offset === 0 ? today : new Date(Date.UTC(year, month - offset + 1, 0)).toISOString().slice(0, 10);
+    const report = retentionReport({ ...state, forecastAsOfDate: end }, "MONTH");
+    return { month: end.slice(0, 7), revenueCents: report.recoveredRevenueCents, completed: report.completedCount };
+  });
 }
 
 export function upcomingRetention(state: DemoState) {

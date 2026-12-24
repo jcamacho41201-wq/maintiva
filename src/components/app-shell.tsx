@@ -11,7 +11,7 @@ import {
   Menu,
   Settings,
   LogOut,
-  MessageSquare,
+  Users,
   Megaphone,
   X,
 } from "lucide-react";
@@ -56,12 +56,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const canResetLocalDemo = state.shop.isDemo && !authConfigured && showDemoReset;
   const currentUser = state.users.find((user) => user.id === state.currentUserId) ?? state.users[0];
   const navItems = [
-    { href: "/", paths: ["/"], label: "Overview", icon: LayoutDashboard },
-    { href: "/campaigns", paths: ["/campaigns", "/automation", "/outreach"], label: "Campaigns", icon: Megaphone },
-    { href: "/messages", paths: ["/messages"], label: "Messages", icon: MessageSquare },
-    { href: "/appointments", paths: ["/appointments", "/settings/smart-maintenance-blocks", "/capacity"], label: "Bookings", icon: CalendarDays },
+    { href: "/", paths: ["/"], label: "Dashboard", icon: LayoutDashboard },
+    { href: "/appointments", paths: ["/appointments"], label: "Booking Calendar", icon: CalendarDays },
+    { href: "/customers", paths: ["/customers", "/vehicles", "/visits"], label: "Customers & Vehicles", icon: Users },
+    { href: "/retention", paths: ["/retention", "/campaigns", "/messages", "/automation", "/outreach"], label: "Retention Activity", icon: Megaphone },
     { href: "/analytics", paths: ["/analytics"], label: "Results", icon: BarChart3 },
-    { href: "/settings", paths: ["/settings", "/customers", "/vehicles", "/services", "/visits", "/import", "/integrations"], label: "Settings", icon: Settings },
+    { href: "/settings", paths: ["/settings", "/services", "/import", "/integrations", "/capacity"], label: "Settings", icon: Settings },
   ];
 
   async function signOut() {
@@ -107,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const Icon = item.icon;
 
             return (
-              <div key={item.label}>
+              <div key={item.label} className={item.label === "Settings" ? "mt-6 border-t border-zinc-200 pt-4" : undefined}>
               <Link
                 href={item.href}
                 onClick={() => setNavigationOpen(false)}

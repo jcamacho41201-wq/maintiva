@@ -133,7 +133,7 @@ describe("live revenue queue data source", () => {
 
 describe("revenue queue synchronization guardrails", () => {
   const pilotStateSource = readFileSync(join(process.cwd(), "src/lib/pilot-state.ts"), "utf8");
-  const automationPageSource = readFileSync(join(process.cwd(), "src/app/campaigns/page.tsx"), "utf8");
+  const automationPageSource = readFileSync(join(process.cwd(), "src/components/retention-opportunities.tsx"), "utf8");
   const dashboardPageSource = readFileSync(join(process.cwd(), "src/app/page.tsx"), "utf8");
   const contactModalSource = readFileSync(join(process.cwd(), "src/components/contact-customer-modal.tsx"), "utf8");
   const contactWorkflowSource = readFileSync(join(process.cwd(), "src/lib/contact-workflow.ts"), "utf8");
@@ -168,10 +168,10 @@ describe("revenue queue synchronization guardrails", () => {
   });
 
   it("uses a single needs-review queue with category and snooze views", () => {
-    expect(automationPageSource).toContain("Needs review");
+    expect(automationPageSource).toContain("Ready for Outreach");
     expect(automationPageSource).toContain("Snoozed");
-    expect(automationPageSource).toContain("All opportunities");
-    expect(automationPageSource).toContain("Campaign category");
+    expect(automationPageSource).toContain("Scheduled / Contacted");
+    expect(automationPageSource).toContain("Service category");
     expect(automationPageSource).toContain("needsReviewOpportunities(state)");
     expect(automationPageSource).toContain("groupRevenueOpportunities([selected])");
   });

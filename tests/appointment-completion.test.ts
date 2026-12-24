@@ -12,6 +12,7 @@ function fixture() {
   state.appointments = [{ id: "visit", shopId: state.shop.id, customerId: vehicle.customerId, vehicleId: vehicle.id, maintenanceRecordIds: [record.id], serviceNames: [record.serviceName], createdAt: "2026-12-17T12:00:00Z", scheduledStart: "2026-12-18T14:00:00Z", scheduledEnd: "2026-12-18T15:00:00Z", status: "CONFIRMED", totalPriceCents: 50000, totalLaborHours: 1, source: "AUTOMATION", attributionSource: "MAINTIVA_OUTREACH", notes: "" }];
   state.mileageReadings = [{ id: "previous", shopId: state.shop.id, vehicleId: vehicle.id, readingMileage: 57000, readingDate: "2026-06-18", source: "SHOP_MANUAL_ENTRY", verificationStatus: "VERIFIED", anomalyStatus: "NONE", includedInForecast: true }];
   state.serviceRecords = [];
+  state.appointments[0].opportunityId = `opp-${record.id}`;
   state.forecastAsOfDate = "2026-12-18";
   state.smartMaintenanceBlocks = [];
   state.smartMaintenanceBlockBlackouts = [];

@@ -207,9 +207,7 @@ function normalizeState(state: DemoState): DemoState {
     })),
     appointments: (state.appointments ?? baseline.appointments).map((appointment) => ({
       ...appointment,
-      attributionSource: appointment.attributionSource ?? (
-        appointment.source === "AUTOMATION" ? "MAINTIVA_OUTREACH" : "MANUAL_SHOP_ENTRY"
-      ),
+      attributionSource: appointment.attributionSource ?? "OTHER",
     })),
     bookingSettings: state.bookingSettings ?? baseline.bookingSettings ?? defaultBookingSettings,
     bookingWindows: state.bookingWindows ?? baseline.bookingWindows ?? defaultBookingWindows,

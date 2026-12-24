@@ -10,6 +10,11 @@ const attempt: OutreachRecord = {
 };
 
 describe("message activity", () => {
+  it("distinguishes drafts and simulations from customer communications", () => {
+    expect(messageStatus({ ...attempt, smsFailureCode: undefined, smsDeliveryStatus: "SIMULATED" })).toBe("Simulated · Not sent");
+    expect(needsMessageAttention({ ...attempt, smsDeliveryStatus: "SIMULATED", responseStatus: "INTERESTED" })).toBe(false);
+    expect(messageStatus({ ...attempt, smsFailureCode: undefined, smsDeliveryStatus: undefined })).toBe("Draft · Not sent");
+  });
   it("groups matching failures without discarding or mutating original attempts", () => {
     const records = [attempt, { ...attempt, id: "two", sentAt: "2026-11-05T13:00:00Z" }];
     const before = structuredClone(records);
