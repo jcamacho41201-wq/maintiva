@@ -168,10 +168,10 @@ describe("revenue queue synchronization guardrails", () => {
   });
 
   it("uses a single needs-review queue with category and snooze views", () => {
-    expect(automationPageSource).toContain("Needs review");
+    expect(automationPageSource).toContain("Ready for Outreach");
     expect(automationPageSource).toContain("Snoozed");
-    expect(automationPageSource).toContain("All opportunities");
-    expect(automationPageSource).toContain("Campaign category");
+    expect(automationPageSource).toContain("Scheduled / Contacted");
+    expect(automationPageSource).toContain("Service category");
     expect(automationPageSource).toContain("needsReviewOpportunities(state)");
     expect(automationPageSource).toContain("groupRevenueOpportunities([selected])");
   });

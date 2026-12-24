@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createInitialDemoState } from "@/lib/demo-data";
-import { campaignReviewUrl, matchesCampaign, needsReviewOpportunities } from "@/lib/campaign-review";
+import { campaignReviewUrl, matchesCampaign, needsReviewOpportunities, opportunityMileageLabel, isScheduledOrContacted } from "@/lib/campaign-review";
 import { readyForOutreach } from "@/lib/retention";
 
 function fixture() {
@@ -13,6 +13,18 @@ function fixture() {
 }
 
 describe("single opportunity review queue", () => {
+  it("distinguishes estimates, stale history and unavailable mileage", () => {
+    const item = needsReviewOpportunities(fixture())[0];
+    expect(opportunityMileageLabel({ ...item, forecastMileage: undefined }, "2026-11-05")).toContain("Mileage unavailable");
+    expect(opportunityMileageLabel({ ...item, forecastMileage: 60000, forecastMileageKind: "ESTIMATED", latestKnownDate: "2026-10-01", forecastMileageConfidence: "LOW" }, "2026-11-05")).toContain("low confidence");
+    expect(opportunityMileageLabel({ ...item, forecastMileage: 60000, latestKnownDate: "2026-01-01" }, "2026-11-05")).toContain("Verify before outreach");
+  });
+  it("keeps scheduled/contacted and snoozed categories separate", () => {
+    const item = needsReviewOpportunities(fixture())[0];
+    expect(isScheduledOrContacted({ ...item, stage: "BOOKED" })).toBe(true);
+    expect(isScheduledOrContacted({ ...item, stage: "CONTACTED", outreachStatus: "SNOOZED" })).toBe(false);
+    expect(isScheduledOrContacted({ ...item, stage: "IDENTIFIED" })).toBe(false);
+  });
   it("reuses eligibility without merging distinct services for the same customer", () => {
     const state = fixture();
     const rows = needsReviewOpportunities(state);

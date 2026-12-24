@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { CalendarClock, FileUp, Save, ShieldCheck, SquareStack } from "lucide-react";
+import { ArrowRight, Save } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { useDemoStore } from "@/lib/demo-store";
 import { isCustomerBookingEnabled, isSmartMaintenanceBlocksEnabled } from "@/lib/feature-flags";
@@ -20,7 +20,7 @@ function timeToMinutes(value: string) {
   return Math.min(1440, Math.max(0, hours * 60 + minutes));
 }
 
-export default function SettingsPage() {
+function SettingsContent() {
   const { state, saveBookingSettings } = useDemoStore();
   const customerBookingEnabled = isCustomerBookingEnabled();
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
@@ -70,64 +70,19 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-2 max-w-3xl text-sm text-zinc-600">
-          Configure pilot data, communication controls, and shop capacity.
-        </p>
-      </div>
-
+      <header><h1 className="text-3xl font-semibold">Settings</h1><p className="mt-2 text-sm text-zinc-600">{state.shop.name} · {state.shop.timezone}</p></header>
       <section aria-labelledby="shop-data-heading" className="border-y border-zinc-200 py-5">
-        <h2 id="shop-data-heading" className="text-lg font-semibold">Shop data</h2>
-        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-teal-800">{[["/customers", "Customers"], ["/vehicles", "Vehicles"], ["/services", "Services & Intervals"], ["/visits/new", "Add Service Visit"], ["/integrations", "Data & Integrations"]].map(([href, label]) => <Link key={href} href={href} className="underline underline-offset-4">{label}</Link>)}</div>
+        <h2 id="shop-data-heading" className="text-lg font-semibold">Shop Setup</h2>
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-zinc-500">Shop details</dt><dd className="mt-1">{state.shop.name}<br />{state.shop.address}<br />{state.shop.phone}<br />{state.shop.email}</dd></div></dl>
+        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-violet-800">{[["/customers", "Customers"], ["/vehicles", "Vehicles"], ["/services", "Services & Intervals"], ["/visits/new", "Add Service Visit"], ["/import", "Data imports"], ["/integrations", "Integrations"]].map(([href, label]) => <Link key={href} href={href} className="inline-flex items-center gap-2">{label}<ArrowRight className="h-4 w-4" /></Link>)}</div>
       </section>
-      <section id="messaging" className="scroll-mt-24 border-b border-zinc-200 pb-5">
-        <h2 className="text-lg font-semibold">Messaging</h2>
-        <p className="mt-2 text-sm text-zinc-600">SMS provider is not connected yet. Live SMS sending is unavailable.</p>
-        <Link href="/messages" className="mt-3 inline-block text-sm font-medium text-teal-800 underline">View messages</Link>
-      </section>
-      <section className="grid gap-4 md:grid-cols-3">
-        {[
-          {
-            title: "Import Mappings",
-            description: "Load customer, vehicle, service, declined-work, and appointment CSV files.",
-            href: "/import",
-            icon: FileUp,
-          },
-          {
-            title: "Shop Capacity",
-            description: "Set daily bay-hour assumptions used by capacity planning and revenue recovery.",
-            href: "/capacity",
-            icon: CalendarClock,
-          },
-          ...(smartMaintenanceBlocksEnabled ? [{
-            title: "Smart Maintenance Blocks",
-            description: "Control recurring request windows by service, vehicle count, and labor minutes.",
-            href: "/settings/smart-maintenance-blocks",
-            icon: SquareStack,
-          }] : []),
-          {
-            title: "Tenant Controls",
-            description: "Authenticated pilot data stays scoped to the current shop context.",
-            href: "/privacy",
-            icon: ShieldCheck,
-          },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link key={item.title} href={item.href}>
-              <Card className="h-full transition hover:border-violet-300 hover:bg-violet-50/40">
-                <CardContent>
-                  <div className="grid h-10 w-10 place-items-center rounded-lg bg-violet-50 text-violet-900">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <h2 className="mt-4 font-semibold">{item.title}</h2>
-                  <p className="mt-2 text-sm text-zinc-600">{item.description}</p>
-                </CardContent>
-              </Card>
-            </Link>
-          );
-        })}
+      <section className="border-b border-zinc-200 pb-5"><h2 className="text-lg font-semibold">Booking Rules</h2><div className="mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-violet-800">
+        {smartMaintenanceBlocksEnabled && <Link href="/settings/smart-maintenance-blocks">Service booking windows</Link>}
+        <Link href="/capacity">Shop capacity</Link><Link href="/services">Available services</Link><Link href="/appointments">Bookings calendar</Link>
+      </div></section>
+      <section id="messaging" className="scroll-mt-24 border-b border-zinc-200 pb-5"><h2 className="text-lg font-semibold">Communication</h2>
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-zinc-500">SMS connection</dt><dd className="mt-1 text-amber-800">Not connected · Live sending disabled</dd></div><div><dt className="text-zinc-500">Automatic outreach</dt><dd className="mt-1">Disabled</dd></div></dl>
+        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-violet-800"><Link href="/messages">Communication activity</Link><Link href="/campaigns">Review outreach drafts</Link><Link href="/customers">Customer consent settings</Link></div>
       </section>
 
       {customerBookingEnabled && (
@@ -233,24 +188,17 @@ export default function SettingsPage() {
       </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <h2 className="text-lg font-semibold">Pilot Configuration</h2>
-        </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          {[
-            ["Communication mode", "Manual copy, advisor confirmation, no live SMS/email delivery"],
-            ["Revenue attribution", "Maintiva outreach source on booked and completed appointments"],
-            ["Duplicate detection", "Customer email, phone, vehicle VIN, and exact customer name"],
-            ["Security posture", "Server-side authenticated shop context, browser shop IDs rejected"],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-lg border border-zinc-200 p-4">
-              <p className="text-sm text-zinc-500">{label}</p>
-              <p className="mt-1 font-semibold">{value}</p>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      <details className="border-b border-zinc-200 pb-5"><summary className="cursor-pointer text-lg font-semibold">Administration</summary>
+        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2"><div><dt className="text-zinc-500">Signed-in account</dt><dd className="mt-1">{currentUser?.name ?? "Team member"} · {currentUser?.role ?? "Member"}</dd></div><div><dt className="text-zinc-500">Shop access</dt><dd className="mt-1">Membership changes require an administrator.</dd></div></dl>
+        <Link href="/privacy" className="mt-4 inline-block text-sm font-medium text-violet-800">Privacy &amp; data access</Link>
+      </details>
     </div>
   );
+}
+
+export default function SettingsPage() {
+  const { state, ready, loadError } = useDemoStore();
+  if (loadError) return <p role="alert">Settings could not be loaded.</p>;
+  if (!ready) return <p role="status">Loading settings...</p>;
+  return <SettingsContent key={state.shop.id} />;
 }

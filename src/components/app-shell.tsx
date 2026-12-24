@@ -57,7 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const currentUser = state.users.find((user) => user.id === state.currentUserId) ?? state.users[0];
   const navItems = [
     { href: "/", paths: ["/"], label: "Overview", icon: LayoutDashboard },
-    { href: "/campaigns", paths: ["/campaigns", "/automation", "/outreach"], label: "Campaigns", icon: Megaphone },
+    { href: "/campaigns", paths: ["/campaigns", "/automation", "/outreach"], label: "Opportunities", icon: Megaphone },
     { href: "/messages", paths: ["/messages"], label: "Messages", icon: MessageSquare },
     { href: "/appointments", paths: ["/appointments", "/settings/smart-maintenance-blocks", "/capacity"], label: "Bookings", icon: CalendarDays },
     { href: "/analytics", paths: ["/analytics"], label: "Results", icon: BarChart3 },

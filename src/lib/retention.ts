@@ -65,10 +65,15 @@ export function retentionReport(state: DemoState, range: ReportRange = "ALL") {
   const appointments = state.appointments.filter((item) => item.shopId === state.shop.id && item.attributionSource === "MAINTIVA_OUTREACH" && !["CANCELLED", "NO_SHOW"].includes(item.status));
   const completed = appointments.filter((item) => item.status === "COMPLETED" && inRange(item.completedAt));
   const recordedRevenue = completed.filter((item) => item.completedRevenueCents !== undefined && Number.isFinite(item.completedRevenueCents) && item.completedRevenueCents >= 0);
-  // Appointment has no creation timestamp in the client contract; use scheduled date and label it explicitly.
-  const scheduled = appointments.filter((item) => inRange(item.scheduledStart));
-  const bookedCustomerIds = new Set(scheduled.map((item) => item.customerId));
-  const converted = [...contactedIds].filter((id) => bookedCustomerIds.has(id)).length;
+  // Match Overview: count generation by known creation date, never by visit date.
+  const generated = appointments.filter((item) => inRange(item.createdAt));
+  // Conversion requires a linked opportunity and contact before booking, within
+  // the selected contact cohort. Unrelated visits do not establish conversion.
+  const converted = new Set(contacts.filter((contact) => contact.opportunityId && generated.some((appointment) =>
+    appointment.customerId === contact.customerId && appointment.vehicleId === contact.vehicleId &&
+    appointment.opportunityId === contact.opportunityId &&
+    Date.parse(appointment.createdAt!) >= Date.parse(contact.smsSentAt ?? contact.manuallySentAt ?? contact.sentAt),
+  )).map((contact) => contact.customerId)).size;
   const recoveredRevenueCents = recordedRevenue.reduce((sum, item) => sum + item.completedRevenueCents!, 0);
   const pendingRequests = state.appointmentRequests.filter((item) => item.shopId === state.shop.id && item.status === "PENDING");
   const deferredRevenueCents = recordedRevenue.filter((appointment) => {
@@ -83,7 +88,7 @@ export function retentionReport(state: DemoState, range: ReportRange = "ALL") {
     customersReturned: new Set(completed.map((item) => item.customerId)).size,
     customersContacted: contactedIds.size,
     customerResponses: responses.size,
-    appointmentsGenerated: scheduled.length,
+    appointmentsGenerated: generated.length,
     pendingRequests: pendingRequests.length,
     requestCount: state.appointmentRequests.filter((item) => item.shopId === state.shop.id && inRange(item.customerSubmittedAt)).length,
     missingRevenueCount: completed.length - recordedRevenue.length,

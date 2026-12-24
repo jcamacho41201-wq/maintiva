@@ -8,14 +8,8 @@ export function dashboardSummary(state: DemoState, now = new Date()) {
   const today = normalizeDateOnly(now.toISOString(), state.shop.timezone);
   const report = retentionReport({ ...state, forecastAsOfDate: today }, "MONTH");
   const attributed = state.appointments.filter((item) => item.shopId === state.shop.id && item.attributionSource === "MAINTIVA_OUTREACH");
-  const generated = attributed.filter((item) => {
-    if (!item.createdAt || !Number.isFinite(Date.parse(item.createdAt))) return false;
-    const date = normalizeDateOnly(item.createdAt, state.shop.timezone);
-    return date >= report.from && date <= today && !["CANCELLED", "NO_SHOW"].includes(item.status);
-  });
   return {
     ...report,
-    appointmentsGenerated: generated.length,
     upcoming: attributed.filter((item) => ["CONFIRMED", "IN_PROGRESS"].includes(item.status) && Date.parse(item.scheduledEnd) > now.getTime()).sort((a, b) => a.scheduledStart.localeCompare(b.scheduledStart)),
     pending: state.appointmentRequests.filter((item) => item.shopId === state.shop.id && item.status === "PENDING" && Date.parse(item.expiresAt) > now.getTime()),
   };

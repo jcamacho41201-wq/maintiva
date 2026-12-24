@@ -25,6 +25,21 @@ function contact(overrides: Partial<OutreachRecord> = {}): OutreachRecord {
 }
 
 describe("conservative retention attribution", () => {
+  it("counts generated appointments by creation date, not scheduled date", () => {
+    const state = fixture();
+    state.appointments = [appointment({ createdAt: "2026-08-01", scheduledStart: "2026-09-01" }), appointment({ id: "old", createdAt: "2026-07-01" }), appointment({ id: "undated" })];
+    expect(retentionReport(state, "MONTH").appointmentsGenerated).toBe(1);
+  });
+  it("does not infer booking conversion from unrelated or earlier appointments", () => {
+    const state = fixture();
+    state.outreachRecords = [contact({ opportunityId: "oil" })];
+    state.appointments = [appointment({ opportunityId: "brakes", createdAt: "2026-08-10" }), appointment({ id: "before", opportunityId: "oil", createdAt: "2026-07-31" })];
+    expect(retentionReport(state, "MONTH").bookingRate).toBe(0);
+    state.appointments.push(appointment({ id: "after", opportunityId: "oil", createdAt: "2026-08-10" }));
+    expect(retentionReport(state, "MONTH").bookingRate).toBe(100);
+    state.outreachRecords = [];
+    expect(retentionReport(state, "MONTH").bookingRate).toBeNull();
+  });
   it("never substitutes an estimate for missing completed revenue", () => {
     const state = fixture();
     state.appointments = [appointment(), appointment({ id: "b", completedRevenueCents: 12300 }), appointment({ id: "other", shopId: "other", completedRevenueCents: 999999 }), appointment({ id: "manual", attributionSource: "MANUAL_SHOP_ENTRY", completedRevenueCents: 999999 })];
