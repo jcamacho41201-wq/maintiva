@@ -64,6 +64,8 @@ export type MileageReadingValidationIssue = {
     | "READING_DATE_FUTURE"
     | "READING_DATE_BEFORE_MODEL_YEAR"
     | "ODOMETER_SEQUENCE_CONFLICT"
+    | "SAME_DAY_READING_CONFLICT"
+    | "IMPLAUSIBLE_DRIVING_RATE"
     | "DUPLICATE_READING";
   severity: "error" | "warning";
   message: string;
@@ -268,6 +270,14 @@ export function validateMileageReading({
       });
     }
 
+    if (existing.verificationStatus === "VERIFIED" && existingDate === readingDate && existing.readingMileage !== reading.readingMileage) {
+      issues.push({ code: "SAME_DAY_READING_CONFLICT", severity: "warning", message: "A different verified odometer reading exists on this date. Review before using this reading in forecasts." });
+    }
+    const elapsed = Math.abs(calendarDaysBetween(existingDate, readingDate));
+    if (existing.verificationStatus === "VERIFIED" && elapsed >= 30 && Math.abs(reading.readingMileage - existing.readingMileage) / elapsed * 365 > reasonableAnnualMileageCeiling) {
+      issues.push({ code: "IMPLAUSIBLE_DRIVING_RATE", severity: "warning", message: "These readings imply more than 75,000 miles per year. Verify the dates and odometer values before forecasting." });
+    }
+
     if (
       existing.verificationStatus === "VERIFIED" &&
       existingDate > readingDate &&
@@ -303,6 +313,11 @@ export function resolveCurrentMileage(vehicle: Pick<Vehicle, "currentMileage">, 
 
 export function resolveLatestKnownMileage(readings: MileageReadingDraft[], asOf: Date | string = resolveForecastAsOfDate()) {
   return sortMileageReadings(readings.filter((reading) => isUsableMileageReading(reading, asOf))).at(-1);
+}
+
+export function isHistoricalMileageReading(readingDate: string, readings: MileageReadingDraft[], asOf?: Date | string) {
+  const latest = resolveLatestKnownMileage(readings, asOf);
+  return Boolean(latest && dateKey(readingDate) < dateKey(latest.readingDate));
 }
 
 export function calculateDrivingProfile({

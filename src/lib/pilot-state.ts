@@ -36,6 +36,7 @@ import { resolveMaintenanceInterval, timeIntervalToMonths } from "@/lib/service-
 import {
   DEFAULT_ANNUAL_MILEAGE,
   calculateDrivingProfile,
+  isHistoricalMileageReading,
   resolveCurrentMileage,
   resolveEffectiveForecastMileage,
   validateMileageReading,
@@ -3359,7 +3360,9 @@ export async function updatePilotVehicleMileage(context: AuthenticatedShopContex
       operation: "INSERT",
     });
   }
-  if (parsed.currentMileage < vehicle.currentMileage && !parsed.allowLowerCorrection) {
+  const historical = isHistoricalMileageReading(parsed.readingDate, existingReadings.map((reading) => ({ ...reading, readingDate: dateOnly(reading.readingDate) })), currentDateInTimeZone(context.shopTimezone));
+  const loweringLatest = !historical && parsed.currentMileage < vehicle.currentMileage;
+  if (loweringLatest && !parsed.allowLowerCorrection) {
     throw new SafeActionError({
       code: "MILEAGE_CORRECTION_REQUIRED",
       message: "Mileage is below the current reading. Confirm a correction and provide a reason.",
@@ -3367,7 +3370,7 @@ export async function updatePilotVehicleMileage(context: AuthenticatedShopContex
       operation: "UPDATE",
     });
   }
-  if (parsed.currentMileage < vehicle.currentMileage && !parsed.correctionReason?.trim()) {
+  if (loweringLatest && !parsed.correctionReason?.trim()) {
     throw new SafeActionError({
       code: "MILEAGE_CORRECTION_REASON_REQUIRED",
       message: "A correction reason is required for lower mileage.",
@@ -3375,7 +3378,7 @@ export async function updatePilotVehicleMileage(context: AuthenticatedShopContex
       operation: "UPDATE",
     });
   }
-  const source = parsed.currentMileage < vehicle.currentMileage ? "CORRECTION" : parsed.source;
+  const source = loweringLatest ? "CORRECTION" : parsed.source;
   const duplicateReading = existingReadings.find((reading) =>
     dateOnly(reading.readingDate) === parsed.readingDate &&
     reading.readingMileage === parsed.currentMileage &&
@@ -3409,7 +3412,7 @@ export async function updatePilotVehicleMileage(context: AuthenticatedShopContex
         readingDate: dateFromDateOnly(parsed.readingDate),
         source,
         verificationStatus: parsed.verificationStatus,
-        anomalyStatus: needsReview ? "NEEDS_REVIEW" : parsed.currentMileage < vehicle.currentMileage ? "RESOLVED" : "NONE",
+        anomalyStatus: needsReview ? "NEEDS_REVIEW" : loweringLatest ? "RESOLVED" : "NONE",
         includedInForecast: !needsReview,
         correctionReason: parsed.correctionReason || null,
         reviewNotes: [parsed.notes?.trim(), warningMessages.join(" ")]
@@ -3419,7 +3422,7 @@ export async function updatePilotVehicleMileage(context: AuthenticatedShopContex
         recordedByUserId: context.userId,
       },
     });
-    await tx.vehicle.update({
+    if (!historical && !needsReview && parsed.verificationStatus !== "EXCLUDED") await tx.vehicle.update({
       where: { id: vehicle.id },
       data: { currentMileage: parsed.currentMileage },
     });

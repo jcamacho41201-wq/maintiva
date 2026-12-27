@@ -63,11 +63,11 @@ export function stateForecastAsOfDate(state: DemoState, asOf?: Date | string) {
 
 export function resolveVehicleForecastMileage(state: DemoState, vehicle: Vehicle, asOf?: Date | string) {
   const asOfKey = stateForecastAsOfDate(state, asOf);
-  const profile = state.drivingProfiles.find((item) => item.vehicleId === vehicle.id);
+  const profile = state.drivingProfiles.find((item) => item.vehicleId === vehicle.id && item.shopId === state.shop.id);
   return resolveEffectiveForecastMileage({
     shopId: state.shop.id,
     vehicleId: vehicle.id,
-    readings: state.mileageReadings.filter((reading) => reading.vehicleId === vehicle.id),
+    readings: state.mileageReadings.filter((reading) => reading.vehicleId === vehicle.id && reading.shopId === state.shop.id),
     shopDefaultAnnualMileage: state.shop.defaultAnnualMileage,
     customerReportedAnnualMileage: profile?.customerReportedAnnualMileage ?? vehicle.estimatedAnnualMileage,
     customerReportedAt: profile?.customerReportedAt ?? null,
