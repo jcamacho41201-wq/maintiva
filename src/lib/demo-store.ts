@@ -39,7 +39,7 @@ import {
   type MaintivaField,
   type NormalizedCsvValue,
 } from "@/lib/csv-import";
-import { calculateDrivingProfile } from "@/lib/adaptive-mileage";
+import { calculateDrivingProfile, isHistoricalMileageReading, validateMileageReading } from "@/lib/adaptive-mileage";
 import { removeDeletedCustomerFromState } from "@/lib/customer-deletion";
 import { resolveForecastAsOfDate } from "@/lib/forecast-dates";
 import { currentDateInTimeZone } from "@/lib/utils";
@@ -1316,18 +1316,24 @@ export function useDemoStore() {
         let blocked = "";
         update((draft) => {
           const now = Date.now();
+          const readings = draft.mileageReadings.filter((reading) => reading.shopId === draft.shop.id && reading.vehicleId === input.vehicleId);
+          const historical = isHistoricalMileageReading(input.readingDate, readings);
+          const issues = validateMileageReading({ reading: { readingMileage: input.currentMileage, readingDate: input.readingDate }, existingReadings: readings, vehicleYear: draft.vehicles.find((vehicle) => vehicle.id === input.vehicleId)?.year });
+          const error = issues.find((issue) => issue.severity === "error");
+          if (error) { blocked = error.message; return draft; }
+          const needsReview = issues.some((issue) => issue.severity === "warning");
           let changed = false;
           const vehicles = draft.vehicles.map((vehicle) => {
             if (vehicle.id !== input.vehicleId) return vehicle;
-            if (input.currentMileage < vehicle.currentMileage && !input.allowLowerCorrection) {
+            if (!historical && input.currentMileage < vehicle.currentMileage && (!input.allowLowerCorrection || !input.correctionReason?.trim())) {
               blocked = "Confirm a mileage correction before lowering the current reading.";
               return vehicle;
             }
             changed = true;
-            return { ...vehicle, currentMileage: input.currentMileage };
+            return { ...vehicle, currentMileage: historical || needsReview || input.verificationStatus === "EXCLUDED" ? vehicle.currentMileage : input.currentMileage };
           });
           if (!changed || blocked) return { ...draft, vehicles };
-          const source = input.allowLowerCorrection ? "CORRECTION" as const : input.source ?? "SHOP_MANUAL_ENTRY" as const;
+          const source = !historical && input.allowLowerCorrection ? "CORRECTION" as const : input.source ?? "SHOP_MANUAL_ENTRY" as const;
           const duplicate = draft.mileageReadings.some((reading) =>
             reading.vehicleId === input.vehicleId &&
             reading.readingDate === input.readingDate &&
@@ -1350,8 +1356,8 @@ export function useDemoStore() {
                 readingDate: input.readingDate,
                 source,
                 verificationStatus: input.verificationStatus ?? "VERIFIED" as const,
-                anomalyStatus: input.allowLowerCorrection ? "RESOLVED" as const : "NONE" as const,
-                includedInForecast: true,
+                anomalyStatus: needsReview ? "NEEDS_REVIEW" as const : input.allowLowerCorrection ? "RESOLVED" as const : "NONE" as const,
+                includedInForecast: !needsReview,
                 correctionReason: input.correctionReason,
                 reviewNotes: input.notes,
                 recordedByUserId: actorUserId(draft),

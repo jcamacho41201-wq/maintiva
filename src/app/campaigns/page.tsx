@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ForecastReadiness } from "@/components/forecast-readiness";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Clock3 } from "lucide-react";
@@ -79,6 +80,7 @@ function CampaignReviewQueue() {
   if (loadError) return <p role="alert">Opportunities could not be loaded. Refresh or sign in again.</p>;
   if (!ready) return <p role="status">Loading opportunities...</p>;
   return <div className="space-y-5">
+    <ForecastReadiness vehicleId={vehicleFilter ?? undefined} />
     <header><h1 className="text-2xl font-semibold">Campaigns</h1><p className="mt-1 text-sm text-zinc-600">{review.length} opportunities need review</p></header>
     <div className={`flex flex-wrap items-end justify-between gap-3 ${selectedId ? "hidden xl:flex" : ""}`}>
       <div className="flex flex-wrap gap-4 border-b border-zinc-200" aria-label="Review queue views">{[["review", "Needs review"], ["snoozed", "Snoozed"], ["all", "All opportunities"]].map(([value, label]) => <button key={value} onClick={() => navigate({ view: value, opportunity: null })} aria-pressed={view === value} className={`border-b-2 py-3 text-sm ${view === value ? "border-teal-700 font-semibold text-teal-800" : "border-transparent text-zinc-600"}`}>{label}</button>)}</div>

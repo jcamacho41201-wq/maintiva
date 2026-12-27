@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ForecastReadiness } from "@/components/forecast-readiness";
 import { useParams } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import {
@@ -30,7 +31,7 @@ import {
 import { type MaintenanceService, type OutreachThresholdType, type TimeIntervalUnit, type User, type Vehicle, type VehicleDrivingProfile, type VehicleMaintenanceRecord, type VehicleMileageReading } from "@/lib/demo-data";
 import { type MaintenanceItemInput, useDemoStore } from "@/lib/demo-store";
 import { RetentionProfile } from "@/components/retention-profile";
-import { calculateDrivingProfile, estimateServiceDueDate, resolveEffectiveForecastMileage, resolveLatestKnownMileage, validateMileageReading } from "@/lib/adaptive-mileage";
+import { calculateDrivingProfile, estimateServiceDueDate, isHistoricalMileageReading, resolveEffectiveForecastMileage, resolveLatestKnownMileage, validateMileageReading } from "@/lib/adaptive-mileage";
 import { buildRevenueOpportunities, isOpenRevenueStage } from "@/lib/revenue-recovery";
 import { formatInterval, resolveMaintenanceInterval } from "@/lib/service-intervals";
 import { currentDateInTimeZone, formatCurrency, formatDate, formatDateTime, formatHours, formatMileage, formatServiceMileage } from "@/lib/utils";
@@ -278,7 +279,7 @@ function MileageModal({
       setError(blockingIssue.message);
       return;
     }
-    if (currentMileage < vehicle.currentMileage && (!allowLower || !reason.trim())) {
+    if (!isHistoricalMileageReading(readingDate, readings, today) && currentMileage < vehicle.currentMileage && (!allowLower || !reason.trim())) {
       setError("Lower mileage requires a correction reason.");
       return;
     }
@@ -1637,6 +1638,7 @@ export default function VehicleMaintenancePage() {
         ))}
       </section>
 
+      <ForecastReadiness vehicleId={vehicle.id} />
       <DrivingProfilePanel
         vehicle={vehicle}
         profile={drivingProfile}
@@ -1705,7 +1707,7 @@ export default function VehicleMaintenancePage() {
                 <DetailTile label="Estimate as of" value={formatDate(forecastAsOfDate)} />
                 <DetailTile label="Confidence" value={effective.forecastConfidence ?? "Not calculated"} />
                 <DetailTile label="Next due mileage" value={effective.nextDueMileage !== null ? formatMileage(effective.nextDueMileage) : "Not calculated"} />
-                <DetailTile label="Next due date" value={effective.nextDueDate ? formatDate(effective.nextDueDate) : "Not calculated"} />
+                <DetailTile label="Time-based due date" value={effective.nextDueDate ? formatDate(effective.nextDueDate) : "Needs service date"} />
                 <DetailTile label="Price" value={formatCurrency(effective.priceCents)} />
                 <DetailTile label="Labor" value={formatHours(effective.laborMinutes)} />
               </div>
@@ -1714,7 +1716,7 @@ export default function VehicleMaintenancePage() {
                 if (effective.forecastMileage === null || effective.forecastMileage === undefined) {
                   return (
                     <div className="mt-4 rounded-lg border border-zinc-200 p-3 text-sm">
-                      <p className="font-semibold">Forecast preview</p>
+                      <p className="font-semibold">Maintenance forecast</p>
                       <p className="mt-1 text-zinc-500">Add a dated odometer reading to calculate mileage-based due dates.</p>
                     </div>
                   );
@@ -1727,10 +1729,11 @@ export default function VehicleMaintenancePage() {
                 });
                 return (
                   <div className="mt-4 rounded-lg border border-zinc-200 p-3 text-sm">
-                    <p className="font-semibold">Forecast preview</p>
+                    <p className="font-semibold">Maintenance forecast</p>
+                    {effective.notEnoughHistoryReason && <p className="mt-2 text-amber-800">{effective.notEnoughHistoryReason} An odometer reading does not establish when this service was last performed. Record the last service date and mileage; the interval itself stays unchanged.</p>}
                     <div className="mt-2 grid gap-2 sm:grid-cols-3">
                       <DetailTile label="Remaining miles" value={preview.remainingMiles === null ? "Unknown" : formatMileage(preview.remainingMiles)} />
-                      <DetailTile label="Mileage date" value={preview.mileageBasedDueDate ? formatDate(preview.mileageBasedDueDate) : "Unknown"} />
+                      <DetailTile label="Predicted mileage due date" value={preview.mileageBasedDueDate ? formatDate(preview.mileageBasedDueDate) : "Needs service mileage"} />
                       <DetailTile label="First due" value={preview.firstDueDate ? `${formatDate(preview.firstDueDate)} by ${preview.firstTrigger}` : "Unknown"} />
                     </div>
                   </div>

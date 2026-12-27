@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ForecastReadiness } from "@/components/forecast-readiness";
 import { useParams, useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { AlertTriangle, Car, ClipboardCheck, Gauge, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -208,7 +209,7 @@ export default function CustomerDetailPage() {
           ["Customer score", customer.customerScore],
           ["Lifetime revenue", formatCurrency(customer.lifetimeRevenueCents)],
           ["Last visit", formatDate(customer.lastVisit)],
-          ["Next predicted appointment", nextItem?.record.serviceName ?? "No service due"],
+          ["Next predicted appointment", nextItem?.record.serviceName ?? "No due recommendation; review service history"],
         ].map(([label, value]) => (
           <Card key={label}>
             <CardContent>
@@ -218,6 +219,7 @@ export default function CustomerDetailPage() {
           </Card>
         ))}
       </section>
+      <ForecastReadiness customerId={customer.id} />
 
       <Card>
         <CardHeader>
